@@ -24,7 +24,7 @@ function doPost(e){
     if (req.token !== SENHA) return out_({ ok:false, error:'senha errada' });
     const d = req.data;
     switch (req.action) {
-      case 'ping': Object.keys(ABAS).forEach(aba_); return out_({ ok:true });
+      case 'ping': Object.keys(ABAS).forEach(aba_); try { const ss = SpreadsheetApp.getActiveSpreadsheet(); if (/sem t[íi]tulo|untitled/i.test(ss.getName())) ss.rename('Rotas Boss - Memória'); } catch (x) {} return out_({ ok:true });
       case 'learn': return out_({ ok:true, n: upsert_(d) });
       case 'log': { const sh = aba_('Entregas'); const rows = d.map(r => ABAS.Entregas.map(c => r[c] ?? '')); if (rows.length) sh.getRange(sh.getLastRow()+1, 1, rows.length, rows[0].length).setValues(rows); return out_({ ok:true }); }
       case 'geocode': return out_({ ok:true, data: geocode_(d) });
