@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Rotas Boss</title>
+<meta name="theme-color" content="#22262b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Rotas">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar">
+  <div class="brand"><span class="logo">R</span><div><b>Rotas Boss</b><small id="sub">sua rota do dia</small></div></div>
+  <div class="pill" id="sync" title="Google Sheets">☁︎</div>
+</header>
+
+<main>
+  <!-- CHAT -->
+  <section class="view on" id="v-chat">
+    <div class="msgs" id="msgs" aria-live="polite"></div>
+    <form class="composer" id="composer">
+      <label class="clip" title="Enviar planilha"><input type="file" id="file" accept=".xlsx,.xls,.csv,.tsv,.txt" multiple hidden>📎</label>
+      <textarea id="txt" rows="1" placeholder="Mande a planilha 📎 ou cole endereços…" aria-label="Mensagem"></textarea>
+      <button class="send" type="submit" aria-label="Enviar">➤</button>
+    </form>
+  </section>
+
+  <!-- ROTA -->
+  <section class="view" id="v-rota">
+    <div class="kpis" id="kpis"></div>
+    <div class="tools">
+      <button class="btn" id="reopt">📍 Reotimizar daqui</button>
+      <div class="seg" id="walkSeg"></div>
+    </div>
+    <details class="gmd"><summary class="mut">Abrir trechos no Google Maps</summary><div class="links" id="gm"></div></details>
+    <div id="stops"></div>
+  </section>
+
+  <!-- CARGA -->
+  <section class="view" id="v-carga">
+    <div class="card">
+      <h2>Carregar o carro</h2>
+      <p class="mut">Escaneie a etiqueta (QR ou código de barras). O app diz a parada, onde colocar e você marca o tipo da mercadoria.</p>
+      <div class="row"><button class="btn big" id="scanBtn">📷 Escanear etiqueta</button></div>
+      <div id="reader" hidden></div>
+      <div class="row"><input id="manual" class="inp" placeholder="ou digite código / Ordem / nº" autocomplete="off"><button class="btn" id="manualGo">Buscar</button></div>
+      <div id="hit"></div>
+    </div>
+    <div class="card"><h2>No carro</h2><div id="mala"></div></div>
+  </section>
+
+  <!-- SEMANA -->
+  <section class="view" id="v-semana"><div id="semana"></div></section>
+
+  <!-- AJUSTES -->
+  <section class="view" id="v-aj">
+    <div class="card">
+      <h2>Casa (início e fim da rota)</h2>
+      <p class="mut" id="homeTxt">Não definida</p>
+      <div class="row"><button class="btn" id="homeGps">📍 Estou em casa agora</button></div>
+      <div class="row"><input class="inp" id="homeAddr" placeholder="ou digite o endereço de casa"><button class="btn" id="homeFind">Salvar</button></div>
+    </div>
+    <div class="card">
+      <h2>Rota</h2>
+      <label class="fld">Saída de casa <input class="inp" type="time" id="sTime"></label>
+      <label class="fld">Velocidade média na cidade (km/h) <input class="inp" type="number" id="sSpeed" min="8" max="60"></label>
+      <label class="fld">Minutos por entrega <input class="inp" type="number" id="sSvc" min="1" max="15"></label>
+      <label class="fld">Casa até o 1º bairro (min, se não usar GPS) <input class="inp" type="number" id="sCommute" min="0" max="120"></label>
+      <label class="chk"><input type="checkbox" id="sSide"> Avenidas: evitar ficar trocando de lado (par/ímpar)</label>
+    </div>
+    <div class="card">
+      <h2>Google Sheets (memória dos endereços)</h2>
+      <p class="mut">Cole o link do Apps Script e a senha que você criou. Veja o passo a passo no README do GitHub.</p>
+      <input class="inp" id="gUrl" placeholder="https://script.google.com/macros/s/…/exec">
+      <input class="inp" id="gTok" placeholder="senha (token)">
+      <div class="row"><button class="btn" id="gTest">Testar e salvar</button><button class="btn ghost" id="gPull">Baixar memória</button></div>
+      <p class="mut" id="gMsg"></p>
+    </div>
+    <div class="card">
+      <h2>Backup</h2>
+      <div class="row"><button class="btn ghost" id="bkOut">Copiar backup</button><button class="btn ghost" id="newDay">Começar dia novo</button></div>
+      <p class="mut" id="ver"></p>
+    </div>
+  </section>
+</main>
+
+<nav class="tabs" id="tabs">
+  <button data-v="chat" class="on">💬<span>Chat</span></button>
+  <button data-v="rota">🗺️<span>Rota</span></button>
+  <button data-v="carga">📦<span>Carga</span></button>
+  <button data-v="semana">📊<span>Semana</span></button>
+  <button data-v="aj">⚙️<span>Ajustes</span></button>
+</nav>
+<div class="toast" id="toast" hidden></div>
+
+<script src="vendor/xlsx.full.min.js"></script>
+<script src="vendor/html5-qrcode.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

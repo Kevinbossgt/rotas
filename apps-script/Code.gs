@@ -1,0 +1,61 @@
+/** Rotas Boss — memória na sua planilha Google.
+ *  1) Crie uma planilha em sheets.new  2) Extensões > Apps Script  3) Cole este código
+ *  4) Troque SENHA abaixo  5) Implantar > Nova implantação > App da Web
+ *     Executar como: Eu · Quem pode acessar: Qualquer pessoa  6) Copie o link /exec para o app (Ajustes). */
+const SENHA = 'troque-esta-senha';
+
+const ABAS = {
+  Enderecos: ['chave','rua','numero','complemento','tipo','bairro','cep','cidade','lat','lng','lat_entrega','lng_entrega','lado','observacao','entregas','ultima'],
+  Entregas: ['data','hora','plataforma','codigo','ordem','endereco','bairro','status','motivo','lat','lng'],
+  Geocache: ['chave','consulta','lat','lng','data']
+};
+function aba_(nome){
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(nome);
+  if (!sh) { sh = ss.insertSheet(nome); sh.appendRow(ABAS[nome]); sh.setFrozenRows(1); }
+  return sh;
+}
+function out_(o){ return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+function doGet(){ return out_({ ok:true, app:'Rotas Boss' }); }
+function doPost(e){
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const req = JSON.parse(e.postData.contents || '{}');
+    if (req.token !== SENHA) return out_({ ok:false, error:'senha errada' });
+    const d = req.data;
+    switch (req.action) {
+      case 'ping': Object.keys(ABAS).forEach(aba_); return out_({ ok:true });
+      case 'learn': return out_({ ok:true, n: upsert_(d) });
+      case 'log': { const sh = aba_('Entregas'); const rows = d.map(r => ABAS.Entregas.map(c => r[c] ?? '')); if (rows.length) sh.getRange(sh.getLastRow()+1, 1, rows.length, rows[0].length).setValues(rows); return out_({ ok:true }); }
+      case 'geocode': return out_({ ok:true, data: geocode_(d) });
+      case 'pull': { const v = aba_('Enderecos').getDataRange().getValues(); const h = v.shift(); return out_({ ok:true, data: v.map(r => Object.fromEntries(h.map((c,i) => [c, r[i]]))) }); }
+    }
+    return out_({ ok:false, error:'ação desconhecida' });
+  } catch (err) { return out_({ ok:false, error:String(err) }); }
+  finally { lock.releaseLock(); }
+}
+function upsert_(rows){
+  const sh = aba_('Enderecos'), cols = ABAS.Enderecos, v = sh.getDataRange().getValues(), idx = {};
+  for (let i = 1; i < v.length; i++) idx[v[i][0]] = i + 1;
+  let n = 0;
+  rows.forEach(r => {
+    const old = idx[r.chave] ? sh.getRange(idx[r.chave], 1, 1, cols.length).getValues()[0] : null;
+    const line = cols.map((c,i) => (r[c] === '' || r[c] == null) && old ? old[i] : (r[c] ?? ''));
+    if (old) sh.getRange(idx[r.chave], 1, 1, cols.length).setValues([line]);
+    else { sh.appendRow(line); idx[r.chave] = sh.getLastRow(); }
+    n++;
+  });
+  return n;
+}
+function geocode_(list){
+  const sh = aba_('Geocache'), v = sh.getDataRange().getValues(), cache = {}, res = {};
+  for (let i = 1; i < v.length; i++) cache[v[i][0]] = [v[i][2], v[i][3]];
+  const g = Maps.newGeocoder().setRegion('br').setLanguage('pt-BR');
+  list.slice(0, 150).forEach(it => {
+    if (cache[it.key]) { res[it.key] = { lat:+cache[it.key][0], lng:+cache[it.key][1] }; return; }
+    const r = g.geocode(it.q);
+    if (r.status === 'OK' && r.results.length) { const l = r.results[0].geometry.location; res[it.key] = { lat:l.lat, lng:l.lng }; sh.appendRow([it.key, it.q, l.lat, l.lng, new Date()]); }
+    Utilities.sleep(120);
+  });
+  return res;
+}
