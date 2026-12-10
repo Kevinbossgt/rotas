@@ -2,7 +2,7 @@
    Tudo roda no celular. Dados ficam no aparelho e, se configurado, na sua planilha Google. */
 'use strict';
 (() => {
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
@@ -108,7 +108,7 @@ function toPkgs(body, map, plat){
     const compl = [pa.compl, String(g(r,'compl')||'').trim()].filter(Boolean).join(', ');
     const lat = parseFloat(String(g(r,'lat')).replace(',','.')), lng = parseFloat(String(g(r,'lng')).replace(',','.'));
     const notes = String(g(r,'notes')||'').trim();
-    const p = { id: String(g(r,'tn')||'').trim() || `${plat}-${Date.now().toString(36)}-${i}`, plat, src: SRC,
+    const p = { id: String(g(r,'tn')||'').trim() || `${plat}-${Date.now().toString(36)}-${i}`, plat, src: SRC, row: i,
       seq: String(g(r,'seq')??'').trim(), full: addrTxt, street: pa.street, num, compl,
       bairro: String(g(r,'bairro')||'').trim(), city: String(g(r,'city')||'').trim(), cep: String(g(r,'cep')||'').trim(),
       name: String(g(r,'name')||'').trim(), phone: String(g(r,'phone')||'').trim(), notes,
@@ -180,17 +180,19 @@ function simulate(order, st, from, t0){
   const back = prev && S.home ? driveMin(prev, S.home) : 0;
   return { end: t + back, cost: (t + back - t0) + late * 6 + re * 1.6 + flip * 0.8 + wait * 0.2, late, re };
 }
-function optimize(st, from, t0, pins){
+function optimize(st, from, t0, pins, init){
   const n = st.length; if (n < 2) return [...Array(n).keys()];
   const first = [], last = [], mid = [];
   st.forEach((s,i) => (pins[s.key] === 'first' ? first : pins[s.key] === 'last' ? last : mid).push(i));
   const cost = o => simulate([...first, ...o, ...last], st, from, t0).cost;
-  // vizinho mais próximo
-  let cur = [], left = new Set(mid), p = first.length ? st[first[first.length-1]] : from;
-  while (left.size) { let bi = -1, bd = Infinity; for (const i of left) { const d = p ? hav(p, st[i]) : 0; if (d < bd) { bd = d; bi = i; } } cur.push(bi); left.delete(bi); p = st[bi]; }
+  let cur = [];
+  if (init) { const ms = new Set(mid); cur = init.filter(i => ms.has(i)); }
+  else { // vizinho mais próximo
+    let left = new Set(mid), p = first.length ? st[first[first.length-1]] : from;
+    while (left.size) { let bi = -1, bd = Infinity; for (const i of left) { const d = p ? hav(p, st[i]) : 0; if (d < bd) { bd = d; bi = i; } } cur.push(bi); left.delete(bi); p = st[bi]; } }
   let cc = cost(cur), best = cur.slice(), bc = cc;
   const m = cur.length; if (m < 3) return [...first, ...cur, ...last];
-  const iters = Math.min(60000, 4000 + m * m * 6);
+  const iters = init ? 0 : Math.min(60000, 4000 + m * m * 6);
   let T = 3;
   for (let it = 0; it < iters; it++) {
     const s = cur.slice(); let i = Math.floor(Math.random()*m), k = Math.floor(Math.random()*m); if (i === k) continue; if (i > k) [i,k] = [k,i];
@@ -204,7 +206,8 @@ function optimize(st, from, t0, pins){
   // varredura final 2-opt
   let imp = true;
   while (imp) { imp = false;
-    for (let i = 0; i < m - 1; i++) for (let k = i + 1; k < m; k++) { const s = best.slice(); s.splice(i, k-i+1, ...s.slice(i, k+1).reverse()); const c = cost(s); if (c < bc - 0.01) { best = s; bc = c; imp = true; } } }
+    for (let i = 0; i < m - 1; i++) for (let k = i + 1; k < m; k++) { const s = best.slice(); s.splice(i, k-i+1, ...s.slice(i, k+1).reverse()); const c = cost(s); if (c < bc - 0.01) { best = s; bc = c; imp = true; } }
+    for (let i = 0; i < m; i++) for (let j = 0; j <= m; j++) { if (j === i || j === i + 1) continue; const s = best.slice(); const [x] = s.splice(i, 1); s.splice(j > i ? j - 1 : j, 0, x); const c = cost(s); if (c < bc - 0.01) { best = s; bc = c; imp = true; } } }
   return [...first, ...best, ...last];
 }
 /* agrupa paradas consecutivas em "estaciona e entrega a pé" */
@@ -234,8 +237,21 @@ function build(fromGps){
   const doneSt = all.filter(s => !s.pk.some(p => p.status === 'pend'));
   const from = fromGps || S.home;
   const now = new Date(), t0 = fromGps ? now.getHours()*60 + now.getMinutes() : startMin();
-  const ord = optimize(st, from, t0, DAY.pins || {});
-  const seq = ord.map(i => st[i]);
+  const pins = DAY.pins || {};
+  const appOrd = optimize(st, from, t0, pins);
+  // ordem da planilha: Ordem/Sequência quando existe, senão a ordem das linhas
+  const rank = s => Math.min(...s.pk.map(p => { const n = parseFloat(p.seq); return isFinite(n) ? n : 1e6 + (p.row || 0); }));
+  const refOrd = st.map((s,i) => i).sort((a,b) => rank(st[a]) - rank(st[b]));
+  const adjOrd = optimize(st, from, t0, pins, refOrd);
+  const km = o => { let d = 0, prev = from; o.forEach(i => { if (prev) d += hav(prev, st[i]); prev = st[i]; }); if (prev && S.home) d += hav(prev, S.home); return d * 1.35 / 1000; };
+  const met = o => { const r = simulate(o, st, from, t0); return { km: +km(o).toFixed(1), end: Math.round(r.end), re: r.re, late: Math.round(r.late), cost: r.cost }; };
+  const hasRef = st.some(s => s.pk.some(p => isFinite(parseFloat(p.seq))));
+  DAY.cmp = { hasRef, ref: met(refOrd), adj: met(adjOrd), app: met(appOrd) };
+  const orders = { ref: refOrd, adj: adjOrd, app: appOrd };
+  let mode = DAY.mode || 'best';
+  if (mode === 'best') mode = DAY.cmp.app.cost <= DAY.cmp.adj.cost ? 'app' : 'adj';
+  DAY.used = mode;
+  const seq = orders[mode].map(i => st[i]);
   DAY.order = [...doneSt.map(s => s.key), ...seq.map(s => s.key)]; DAY.builtAt = Date.now(); DAY.t0 = t0; DAY.fromGps = fromGps || null;
   saveAll(); render(); return { stops: seq.length, pk: pend.length };
 }
@@ -338,8 +354,15 @@ async function doBuild(){
   await new Promise(r => setTimeout(r, 30));
   const r = build(); currentPlan(); CHAT.pop();
   const km = PLAN.reduce((a,c,i) => a + (i ? hav(PLAN[i-1].park, c.park) : 0), 0) * 1.35 / 1000;
-  say(`<p>[[i:check]] Rota pronta: <b>${PLAN.length} paradas de carro</b> para <b>${r.pk} pacotes</b>, ~${km.toFixed(1)} km no bairro.</p><p>Saindo ${hhmm(DAY.t0 - (S.home ? 0 : 0))}, termina em casa por volta de <b>${hhmm(ENDT)}</b>.</p>`, 'bot',
-    [['open:rota','Abrir rota','sig'], ['open:carga','[[i:box]] Carregar carro',''], ['gm','Google Maps','ghost']]);
+  const C = DAY.cmp, lbl = { ref:'Ordem da planilha', adj:'Planilha ajustada', app:'Rota do app' };
+  const dt = k => Math.round(C[k].end - C.ref.end);
+  const line = k => `<tr${DAY.used === k ? ' class="on"' : ''}><td>${DAY.used === k ? '[[i:check]] ' : ''}${lbl[k]}</td><td class="n">${C[k].km}</td><td class="n">${C[k].re}</td><td class="n">${k === 'ref' ? '—' : (dt(k) <= 0 ? dt(k) : '+' + dt(k)) + ' min'}</td></tr>`;
+  const ganho = -dt(DAY.used);
+  say(`<p>[[i:check]] Rota pronta: <b>${PLAN.length} paradas de carro</b> para <b>${r.pk} pacotes</b>. Saindo ${hhmm(DAY.t0)}, termina em casa por volta de <b>${hhmm(ENDT)}</b>.</p>
+  <p>[[i:chart]] <b>Comparação</b> ${C.hasRef ? 'com a Ordem da sua planilha' : 'com a ordem das linhas da planilha'}:</p>
+  <table class="cmp"><tr><th></th><th class="n">km</th><th class="n">volta na rua</th><th class="n">tempo</th></tr>${line('ref')}${line('adj')}${line('app')}</table>
+  ${DAY.used === 'ref' ? '<p>Você escolheu seguir a ordem da planilha.</p>' : ganho > 0 ? `<p>Com <b>${lbl[DAY.used]}</b> você economiza <b>~${ganho} min</b> e ${Math.max(0, C.ref.re - C[DAY.used].re)} voltas na mesma rua.</p>` : '<p>A ordem da sua planilha já estava ótima.</p>'}`, 'bot',
+    [['open:rota','Abrir rota','sig'], ['open:carga','[[i:box]] Separar pacotes',''], ['use:ref','Usar ordem da planilha','ghost'], ['use:adj','Planilha ajustada','ghost'], ['use:app','Rota do app','ghost'], ['use:best','Melhor automático','ghost']]);
 }
 function filesOfDay(){
   if (!DAY) return [];
@@ -548,6 +571,7 @@ $('#msgs').addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if (!b) return; const a = b.dataset.act;
   if (a === 'build') return doBuild();
   if (a === 'newday') return newDay();
+  if (a.startsWith('use:')) { DAY.mode = a.slice(4); saveAll(); CHAT.splice(-1); return doBuild(); }
   if (a.startsWith('del:')) return askDelete(a.slice(4));
   if (a.startsWith('delok:')) { const n = deleteFile(a.slice(6)); return say(`<p>[[i:check]] Excluí ${n} pacotes. Agora o dia tem ${DAY ? DAY.pkgs.length : 0} pacotes.</p>`, 'bot', DAY && DAY.pkgs.length ? [['build','[[i:map]] Refazer rota','sig']] : null); }
   if (a === 'delno') return say('<p>Ok, não excluí nada.</p>');

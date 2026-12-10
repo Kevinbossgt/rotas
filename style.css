@@ -138,3 +138,4 @@ h3.sub{font-size:13px;color:var(--mut);text-transform:uppercase;letter-spacing:.
 .pl{width:36px;height:36px;border-radius:11px;color:#fff;display:grid;place-items:center;font-weight:800;font-size:18px;flex:none}
 .tag.okt{background:var(--oks);color:var(--ok)}
 .load{list-style:none;padding:0;margin:0;counter-reset:l}.load li{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.cmp{width:100%;font-size:13px;margin:6px 0}.cmp td,.cmp th{padding:6px 4px}.cmp tr.on td{font-weight:700;color:var(--acc)}
