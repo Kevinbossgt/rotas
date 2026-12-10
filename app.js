@@ -2,11 +2,12 @@
    Tudo roda no celular. Dados ficam no aparelho e, se configurado, na sua planilha Google. */
 'use strict';
 (() => {
-const VERSION = '1.0.1';
+const VERSION = '1.1.0';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
 const hhmm = t => { t = Math.round(t); return `${Math.floor(t/60)%24}:${String(((t%60)+60)%60).padStart(2,'0')}`; };
+const ic = (n, c='') => `<svg class="i ${c}"><use href="#i-${n}"/></svg>`;
 const toast = (m, ms=2600) => { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => t.hidden = true, ms); };
 
 /* ---------- armazenamento ---------- */
@@ -23,7 +24,7 @@ const saveAll = () => { save('settings', S); save('day', DAY); save('learn', LEA
 
 /* ---------- plataformas, mercadorias ---------- */
 const PLAT = { shopee:['Shopee','#ee4d2d'], amazon:['Amazon','#232f3e'], ml:['Mercado Livre','#2d3277'], shein:['Shein','#111'], outra:['Outra','#6b7280'] };
-const CARGO = [['grande','📦 Caixa grande','#e5484d'],['media','📦 Caixa média','#f76b15'],['pequena','📦 Pequena','#30a46c'],['envelope','✉️ Envelope/saco','#3e63dd'],['fragil','⚠️ Frágil','#8e4ec6'],['pesado','🏋️ Pesado','#8d5a2b']];
+const CARGO = [['grande','[[i:box]] Caixa grande','#e5484d'],['media','[[i:box]] Caixa média','#f76b15'],['pequena','[[i:box]] Pequena','#30a46c'],['envelope','[[i:mail]] Envelope/saco','#3e63dd'],['fragil','[[i:alert]] Frágil','#8e4ec6'],['pesado','[[i:weight]] Pesado','#8d5a2b']];
 const SPOT = [['frente','Porta-malas · frente'],['meio','Porta-malas · meio'],['fundo','Porta-malas · fundo'],['banco','Banco de trás'],['frontal','Banco da frente']];
 
 /* ---------- texto/endereço ---------- */
@@ -261,7 +262,7 @@ async function flush(){
   catch (e) { /* tenta depois */ }
   flushing = false; syncPill();
 }
-function syncPill(){ const p = $('#sync'); if (!S.gUrl) { p.className = 'pill'; p.textContent = '☁︎ off'; return; } p.className = 'pill ' + (QUEUE.length ? 'warn' : 'ok'); p.textContent = QUEUE.length ? `☁︎ ${QUEUE.length}` : '☁︎ ok'; }
+function syncPill(){ const p = $('#sync'); if (!S.gUrl) { p.className = 'pill'; p.textContent = '[[i:cloud]] off'; return; } p.className = 'pill ' + (QUEUE.length ? 'warn' : 'ok'); p.textContent = QUEUE.length ? `[[i:cloud]] ${QUEUE.length}` : '[[i:cloud]] ok'; }
 window.addEventListener('online', flush);
 
 /* ---------- chat ---------- */
@@ -274,7 +275,7 @@ function drawChat(){
 const PENDING = { files: [] };
 async function onFiles(files){
   for (const f of files) {
-    say(`<p>📎 ${esc(f.name)}</p>`, 'me');
+    say(`<p>[[i:clip]] ${esc(f.name)}</p>`, 'me');
     try {
       const { head, body } = await rowsFromFile(f);
       const map = detectCols(head), plat = detectPlat(f.name, head);
@@ -298,7 +299,7 @@ async function commitFile(fi){
   startDayIfNeeded();
   const ids = new Set(DAY.pkgs.map(p => p.id)); const novos = pk.filter(p => !ids.has(p.id));
   DAY.pkgs.push(...novos);
-  say(`<p>⏳ Lendo ${novos.length} pacotes…</p>`);
+  say(`<p>[[i:loader]] Lendo ${novos.length} pacotes…</p>`);
   const sem = await geocodeMissing(novos);
   learnFrom(novos);
   saveAll();
@@ -306,9 +307,9 @@ async function commitFile(fi){
   const same = [...groupStops(novos)].filter(s => s.pk.length > 1);
   CHAT.pop();
   say(`<p><span class="plat" style="background:${PLAT[F.plat][1]}">${PLAT[F.plat][0]}</span> <b>${novos.length} pacotes</b> em <b>${keys.size} endereços</b>${pk.length - novos.length ? ` (${pk.length - novos.length} repetidos ignorados)` : ''}.</p>
-  ${same.length ? `<p>👥 ${same.length} endereços com mais de 1 pacote.</p>` : ''}${win ? `<p>⏰ ${win} com janela de horário.</p>` : ''}${com ? `<p>🏢 ${com} comerciais (horário comercial).</p>` : ''}${sem ? `<p>⚠️ ${sem} sem localização — ficam no fim da lista.</p>` : ''}
+  ${same.length ? `<p>[[i:users]] ${same.length} endereços com mais de 1 pacote.</p>` : ''}${win ? `<p>[[i:clock]] ${win} com janela de horário.</p>` : ''}${com ? `<p>[[i:building]] ${com} comerciais (horário comercial).</p>` : ''}${sem ? `<p>[[i:alert]] ${sem} sem localização — ficam no fim da lista.</p>` : ''}
   <p>Total do dia: <b>${DAY.pkgs.length} pacotes</b>. Mande outra planilha (Amazon, Mercado Livre, Shein…) ou monte a rota.</p>`, 'bot',
-  [['build','🗺️ Montar rota','sig'], [`map:${fi}`, 'Ajustar colunas', 'ghost'], ['newday','Limpar dia','ghost']]);
+  [['build','[[i:map]] Montar rota','sig'], [`map:${fi}`, 'Ajustar colunas', 'ghost'], ['newday','Limpar dia','ghost']]);
 }
 function startDayIfNeeded(){ if (!DAY || DAY.date !== today()) DAY = { date: today(), pkgs: [], order: null, pins: {} }; }
 async function onText(t){
@@ -321,27 +322,27 @@ async function onText(t){
   if (/^(limpar|novo dia|dia novo)/.test(c)) return newDay();
   if (/^casa\b/.test(c)) { const a = t.replace(/^casa[:\s]*/i,''); if (a.length > 6) return setHomeAddr(a); return setHomeGps(); }
   const pk = linesToPkgs(t);
-  if (pk.length) { startDayIfNeeded(); DAY.pkgs.push(...pk); say(`<p>⏳ Procurando ${pk.length} endereço(s)…</p>`); const sem = await geocodeMissing(pk); saveAll(); CHAT.pop();
-    return say(`<p>Adicionei <b>${pk.length}</b> endereço(s)${sem ? `, ${sem} sem localização` : ''}. Total: ${DAY.pkgs.length} pacotes.</p>`, 'bot', [['build','🗺️ Montar rota','sig']]); }
-  say('<p>Não entendi 🤔. Mande a planilha pelo 📎, cole endereços (um por linha) ou escreva <b>ajuda</b>.</p>');
+  if (pk.length) { startDayIfNeeded(); DAY.pkgs.push(...pk); say(`<p>[[i:loader]] Procurando ${pk.length} endereço(s)…</p>`); const sem = await geocodeMissing(pk); saveAll(); CHAT.pop();
+    return say(`<p>Adicionei <b>${pk.length}</b> endereço(s)${sem ? `, ${sem} sem localização` : ''}. Total: ${DAY.pkgs.length} pacotes.</p>`, 'bot', [['build','[[i:map]] Montar rota','sig']]); }
+  say('<p>Não entendi. Mande a planilha pelo [[i:clip]], cole endereços (um por linha) ou escreva <b>ajuda</b>.</p>');
 }
-function help(){ say(`<p><b>Como usar</b></p><p>📎 Mande as planilhas do dia (Shopee, Amazon, Mercado Livre, Shein…). Pode mandar várias.</p><p>✍️ Ou cole endereços, um por linha.</p><p>🗺️ <b>rota</b> monta o circuito saindo de casa.</p><p>📦 <b>carga</b> abre o leitor de etiquetas.</p><p>🏠 <b>casa</b> salva sua casa pelo GPS (ou "casa Rua X, 10").</p><p>📊 <b>semana</b> mostra o resumo para a nota fiscal.</p>`); }
+function help(){ say(`<p><b>Como usar</b></p><p>[[i:clip]] Mande as planilhas do dia (Shopee, Amazon, Mercado Livre, Shein…). Pode mandar várias.</p><p>[[i:note]] Ou cole endereços, um por linha.</p><p>[[i:map]] <b>rota</b> monta o circuito saindo de casa.</p><p>[[i:box]] <b>carga</b> abre o leitor de etiquetas.</p><p>[[i:home]] <b>casa</b> salva sua casa pelo GPS (ou "casa Rua X, 10").</p><p>[[i:chart]] <b>semana</b> mostra o resumo para a nota fiscal.</p>`); }
 async function doBuild(){
-  if (!DAY || !DAY.pkgs.length) return say('<p>Ainda não tenho pacotes de hoje. Mande a planilha pelo 📎.</p>');
-  if (!S.home) say('<p>🏠 Sua casa ainda não está salva — vou começar pela primeira entrega. Salve em Ajustes ou escreva <b>casa</b>.</p>');
-  say('<p>⏳ Montando o circuito…</p>');
+  if (!DAY || !DAY.pkgs.length) return say('<p>Ainda não tenho pacotes de hoje. Mande a planilha pelo [[i:clip]].</p>');
+  if (!S.home) say('<p>[[i:home]] Sua casa ainda não está salva — vou começar pela primeira entrega. Salve em Ajustes ou escreva <b>casa</b>.</p>');
+  say('<p>[[i:loader]] Montando o circuito…</p>');
   await new Promise(r => setTimeout(r, 30));
   const r = build(); currentPlan(); CHAT.pop();
   const km = PLAN.reduce((a,c,i) => a + (i ? hav(PLAN[i-1].park, c.park) : 0), 0) * 1.35 / 1000;
-  say(`<p>✅ Rota pronta: <b>${PLAN.length} paradas de carro</b> para <b>${r.pk} pacotes</b>, ~${km.toFixed(1)} km no bairro.</p><p>Saindo ${hhmm(DAY.t0 - (S.home ? 0 : 0))}, termina em casa por volta de <b>${hhmm(ENDT)}</b>.</p>`, 'bot',
-    [['open:rota','Abrir rota','sig'], ['open:carga','📦 Carregar carro',''], ['gm','Google Maps','ghost']]);
+  say(`<p>[[i:check]] Rota pronta: <b>${PLAN.length} paradas de carro</b> para <b>${r.pk} pacotes</b>, ~${km.toFixed(1)} km no bairro.</p><p>Saindo ${hhmm(DAY.t0 - (S.home ? 0 : 0))}, termina em casa por volta de <b>${hhmm(ENDT)}</b>.</p>`, 'bot',
+    [['open:rota','Abrir rota','sig'], ['open:carga','[[i:box]] Carregar carro',''], ['gm','Google Maps','ghost']]);
 }
-function newDay(){ DAY = { date: today(), pkgs: [], order: null, pins: {} }; saveAll(); render(); say('<p>🧹 Dia limpo. Mande as planilhas de hoje.</p>'); }
+function newDay(){ DAY = { date: today(), pkgs: [], order: null, pins: {} }; saveAll(); render(); say('<p>[[i:trash]] Dia limpo. Mande as planilhas de hoje.</p>'); }
 
 /* ---------- casa ---------- */
 function gps(){ return new Promise((res, rej) => { if (!navigator.geolocation) return rej(new Error('sem GPS')); navigator.geolocation.getCurrentPosition(p => res({ lat:p.coords.latitude, lng:p.coords.longitude }), e => rej(e), { enableHighAccuracy:true, timeout:15000, maximumAge:20000 }); }); }
-async function setHomeGps(){ try { const g = await gps(); S.home = { ...g, label:'Minha casa (GPS)' }; saveAll(); render(); say('<p>🏠 Casa salva pela sua localização.</p>'); } catch { say('<p>Não consegui o GPS. Permita a localização ou escreva <b>casa Rua X, 123, Cidade</b>.</p>'); } }
-async function setHomeAddr(a){ const p = linesToPkgs(a)[0] || { street:a, num:'', city:'', key:'casa' }; p.lat = null; await geocodeMissing([p]); if (p.lat == null) return say('<p>Não achei esse endereço. Tente com cidade e CEP.</p>'); S.home = { lat:p.lat, lng:p.lng, label:a }; saveAll(); render(); say(`<p>🏠 Casa salva: ${esc(a)}</p>`); }
+async function setHomeGps(){ try { const g = await gps(); S.home = { ...g, label:'Minha casa (GPS)' }; saveAll(); render(); say('<p>[[i:home]] Casa salva pela sua localização.</p>'); } catch { say('<p>Não consegui o GPS. Permita a localização ou escreva <b>casa Rua X, 123, Cidade</b>.</p>'); } }
+async function setHomeAddr(a){ const p = linesToPkgs(a)[0] || { street:a, num:'', city:'', key:'casa' }; p.lat = null; await geocodeMissing([p]); if (p.lat == null) return say('<p>Não achei esse endereço. Tente com cidade e CEP.</p>'); S.home = { lat:p.lat, lng:p.lng, label:a }; saveAll(); render(); say(`<p>[[i:home]] Casa salva: ${esc(a)}</p>`); }
 
 /* ---------- aprendizado ---------- */
 function learnFrom(pkgs){
@@ -381,15 +382,15 @@ function renderRota(){
     const np = c.addrs.reduce((a,x) => a + x.pk.length, 0);
     return `<section class="stop${next ? ' next' : ''}${pend ? '' : ' done'}" id="c${c.n}"><div class="sh"><div class="car"><div><small>carro</small>${c.n}</div></div>
     <h3>${esc(c.park.street)}, ${esc(c.park.num)}</h3><div class="meta">~<b>${hhmm(c.eta)}</b> · ${esc(c.park.bairro)} · <b>${np} pacote${np > 1 ? 's' : ''}</b>${c.addrs.length > 1 ? ` · ${c.addrs.length} endereços a pé` : ''}</div>
-    <div class="row"><a class="btn wz" href="${wz(c.park)}" target="_blank" rel="noopener">➤ Waze</a><a class="btn ghost" href="https://www.google.com/maps/dir/?api=1&destination=${c.park.plat ?? c.park.lat},${c.park.plng ?? c.park.lng}&travelmode=driving" target="_blank" rel="noopener">Maps</a></div></div>
+    <div class="row"><a class="btn wz" href="${wz(c.park)}" target="_blank" rel="noopener">[[i:nav]] Waze</a><a class="btn ghost" href="https://www.google.com/maps/dir/?api=1&destination=${c.park.plat ?? c.park.lat},${c.park.plng ?? c.park.lng}&travelmode=driving" target="_blank" rel="noopener">Maps</a></div></div>
     ${c.addrs.map(a => { const st = a.pk.every(p => p.status === 'ok') ? 'ok' : a.pk.some(p => p.status === 'fail') ? 'fail' : ''; const L = LEARN[a.key] || {};
       const clients = groupBy(a.pk, p => fold(p.compl) + '|' + fold(p.name));
       return `<div class="ad ${st}" id="a-${cssId(a.key)}"><h4>${esc(a.street)}, ${esc(a.num)}</h4>
-      <div class="tags">${a.walk >= 15 ? `<span class="tag">🚶 ${Math.round(a.walk/10)*10} m a pé</span>` : `<span class="tag">🚗 no carro</span>`}<span class="tag">~${hhmm(a.eta)}</span>${a.side ? `<span class="tag">lado ${a.side}</span>` : ''}${a.win.length ? `<span class="tag warn">⏰ ${a.win.map(w => hhmm(w[0]) + '–' + hhmm(w[1])).join(' / ')}</span>` : ''}${a.comm ? '<span class="tag warn">🏢 comercial</span>' : ''}${L.n ? `<span class="tag">✓ ${L.n}x aqui</span>` : ''}${(DAY.pins||{})[a.key] ? `<span class="tag">📌 ${DAY.pins[a.key] === 'first' ? 'primeiro' : 'último'}</span>` : ''}</div>
-      ${L.note ? `<div class="note">📝 ${esc(L.note)}</div>` : ''}
-      ${clients.map(g => `<div class="pk">${g.length > 1 ? `<span class="tag warn">👥 ${g.length} do mesmo cliente</span>` : ''}${g[0].name ? `<b>${esc(g[0].name)}</b>` : ''} <span class="meta">${esc(g[0].compl)}</span></div>${g.map(p => `<div class="pk"><span class="plat" style="background:${PLAT[p.plat][1]}">${PLAT[p.plat][0]}</span>${p.seq ? `<span class="ordem">${esc(p.seq)}</span>` : ''}<span class="tn">${esc(p.id)}</span>${cargoBadge(p)}${p.status === 'fail' ? `<span class="tag warn">✕ ${esc(p.reason)}</span>` : ''}</div>`).join('')}`).join('')}
-      <div class="row">${st === 'ok' ? `<button class="btn sm ghost" data-undo="${esc(a.key)}">Desfazer</button>` : `<button class="btn ok" data-ok="${esc(a.key)}">✓ Entregue</button><button class="btn bad sm" data-fail="${esc(a.key)}">✕ Não entregue</button>`}<button class="btn sm ghost" data-more="${esc(a.key)}">⋯</button></div></div>`; }).join('')}
-    </section>`; }).join('') + (S.home ? `<div class="home"><b>Volta para casa · ~${hhmm(ENDT)}</b><a class="btn wz" href="https://waze.com/ul?ll=${S.home.lat}%2C${S.home.lng}&navigate=yes" target="_blank" rel="noopener">➤ Waze casa</a></div>` : '');
+      <div class="tags">${a.walk >= 15 ? `<span class="tag">[[i:walk]] ${Math.round(a.walk/10)*10} m a pé</span>` : `<span class="tag">[[i:car]] no carro</span>`}<span class="tag">~${hhmm(a.eta)}</span>${a.side ? `<span class="tag">lado ${a.side}</span>` : ''}${a.win.length ? `<span class="tag warn">[[i:clock]] ${a.win.map(w => hhmm(w[0]) + '–' + hhmm(w[1])).join(' / ')}</span>` : ''}${a.comm ? '<span class="tag warn">[[i:building]] comercial</span>' : ''}${L.n ? `<span class="tag">[[i:check]] ${L.n}x aqui</span>` : ''}${(DAY.pins||{})[a.key] ? `<span class="tag">[[i:pin]] ${DAY.pins[a.key] === 'first' ? 'primeiro' : 'último'}</span>` : ''}</div>
+      ${L.note ? `<div class="note">[[i:note]] ${esc(L.note)}</div>` : ''}
+      ${clients.map(g => `<div class="pk">${g.length > 1 ? `<span class="tag warn">[[i:users]] ${g.length} do mesmo cliente</span>` : ''}${g[0].name ? `<b>${esc(g[0].name)}</b>` : ''} <span class="meta">${esc(g[0].compl)}</span></div>${g.map(p => `<div class="pk"><span class="plat" style="background:${PLAT[p.plat][1]}">${PLAT[p.plat][0]}</span>${p.seq ? `<span class="ordem">${esc(p.seq)}</span>` : ''}<span class="tn">${esc(p.id)}</span>${cargoBadge(p)}${p.status === 'fail' ? `<span class="tag warn">[[i:x]] ${esc(p.reason)}</span>` : ''}</div>`).join('')}`).join('')}
+      <div class="row">${st === 'ok' ? `<button class="btn sm ghost" data-undo="${esc(a.key)}">Desfazer</button>` : `<button class="btn ok" data-ok="${esc(a.key)}">[[i:check]] Entregue</button><button class="btn bad sm" data-fail="${esc(a.key)}">[[i:x]] Não entregue</button>`}<button class="btn sm ghost" data-more="${esc(a.key)}">[[i:more]]</button></div></div>`; }).join('')}
+    </section>`; }).join('') + (S.home ? `<div class="home"><b>Volta para casa · ~${hhmm(ENDT)}</b><a class="btn wz" href="https://waze.com/ul?ll=${S.home.lat}%2C${S.home.lng}&navigate=yes" target="_blank" rel="noopener">[[i:nav]] Waze casa</a></div>` : '');
   const pts = PLAN.filter(c => c.addrs.some(a => a.pk.some(p => p.status === 'pend'))).map(c => `${c.park.plat ?? c.park.lat},${c.park.plng ?? c.park.lng}`);
   let gl = ''; for (let i = 0; i < pts.length; i += 4) { const ch = pts.slice(i, i + 4), d = ch.pop(); gl += `<a class="btn ghost" href="https://www.google.com/maps/dir/?api=1&destination=${d}${ch.length ? '&waypoints=' + encodeURIComponent(ch.join('|')) : ''}&travelmode=driving" target="_blank" rel="noopener">Maps ${i+1}–${Math.min(i+4, pts.length)}</a>`; }
   $('#gm').innerHTML = gl;
@@ -416,7 +417,7 @@ function showHit(list){
   if (navigator.vibrate) navigator.vibrate(60);
   box.innerHTML = `<div class="hitbox"><div class="meta">PARADA DE CARRO</div><div class="n">${c ? c.n : '—'}</div>
   <p><b>${esc(p.street)}, ${esc(p.num)}</b> ${esc(p.compl)}<br><span class="meta">${esc(p.bairro)} · <span class="plat" style="background:${PLAT[p.plat][1]}">${PLAT[p.plat][0]}</span> ${p.seq ? 'Ordem ' + esc(p.seq) : ''} · ${esc(p.id)}</span></p>
-  ${same.length > 1 ? `<p class="tag warn">👥 ${same.length} pacotes neste endereço</p>` : ''}
+  ${same.length > 1 ? `<p class="tag warn">[[i:users]] ${same.length} pacotes neste endereço</p>` : ''}
   <div class="meta">Tipo da mercadoria</div><div class="chips">${CARGO.map(([k,l,col]) => `<button class="chip" data-cargo="${k}" aria-pressed="${p.cargo === k}"><span class="dot" style="background:${col}"></span>${esc(l)}</button>`).join('')}</div>
   <div class="meta" style="margin-top:8px">Onde colocar (sugestão: ${esc((SPOT.find(s => s[0] === suggestSpot(c))||[])[1])})</div><div class="chips">${SPOT.map(([k,l]) => `<button class="chip" data-spot="${k}" aria-pressed="${p.spot === k}">${esc(l)}</button>`).join('')}</div></div>`;
   saveAll(); renderMala();
@@ -429,8 +430,8 @@ function renderMala(){
 }
 async function startScan(){
   const el = $('#reader');
-  if (scanner) { try { await scanner.stop(); } catch {} scanner = null; el.hidden = true; $('#scanBtn').textContent = '📷 Escanear etiqueta'; return; }
-  el.hidden = false; $('#scanBtn').textContent = '⏹ Parar câmera';
+  if (scanner) { try { await scanner.stop(); } catch {} scanner = null; el.hidden = true; $('#scanBtn').textContent = '[[i:camera]] Escanear etiqueta'; return; }
+  el.hidden = false; $('#scanBtn').textContent = '[[i:stop]] Parar câmera';
   scanner = new Html5Qrcode('reader', { verbose:false });
   let last = '', lastT = 0;
   try {
@@ -438,7 +439,7 @@ async function startScan(){
       const n = Date.now(); if (txt === last && n - lastT < 2500) return; last = txt; lastT = n;
       showHit(findPkg(txt));
     });
-  } catch (e) { el.hidden = true; scanner = null; $('#scanBtn').textContent = '📷 Escanear etiqueta'; toast('Não consegui abrir a câmera. Permita o acesso.'); }
+  } catch (e) { el.hidden = true; scanner = null; $('#scanBtn').textContent = '[[i:camera]] Escanear etiqueta'; toast('Não consegui abrir a câmera. Permita o acesso.'); }
 }
 
 /* ---------- semana ---------- */
@@ -503,7 +504,7 @@ $('#stops').addEventListener('click', async e => {
   if (t.dataset.why) return markPkgs(t.dataset.why, 'fail', t.dataset.r);
   if (t.dataset.cancel) return render();
   if (t.dataset.more) { const k = t.dataset.more, box = t.parentElement; const L = LEARN[k] || {};
-    box.innerHTML = `<input class="inp" data-note="${esc(k)}" placeholder="Nota fixa deste endereço (portão, interfone, lado…)" value="${esc(L.note || '')}"><button class="btn sm" data-savenote="${esc(k)}">Salvar nota</button><button class="btn sm ghost" data-pin="${esc(k)}" data-p="first">📌 Fazer primeiro</button><button class="btn sm ghost" data-pin="${esc(k)}" data-p="last">Deixar por último</button><button class="btn sm ghost" data-pin="${esc(k)}" data-p="">Automático</button><button class="btn sm ghost" data-cancel="1">Fechar</button>`; return; }
+    box.innerHTML = `<input class="inp" data-note="${esc(k)}" placeholder="Nota fixa deste endereço (portão, interfone, lado…)" value="${esc(L.note || '')}"><button class="btn sm" data-savenote="${esc(k)}">Salvar nota</button><button class="btn sm ghost" data-pin="${esc(k)}" data-p="first">[[i:pin]] Fazer primeiro</button><button class="btn sm ghost" data-pin="${esc(k)}" data-p="last">Deixar por último</button><button class="btn sm ghost" data-pin="${esc(k)}" data-p="">Automático</button><button class="btn sm ghost" data-cancel="1">Fechar</button>`; return; }
   if (t.dataset.savenote) { const k = t.dataset.savenote, v = t.parentElement.querySelector('input').value.trim(); const L = LEARN[k] || (LEARN[k] = { n:0 }); L.note = v; const p = DAY.pkgs.find(p => p.key === k); if (p) enqueue('learn', [addrRow(p, L)]); saveAll(); toast('Nota salva'); return render(); }
   if (t.dataset.pin != null && t.dataset.p != null) { DAY.pins = DAY.pins || {}; if (t.dataset.p) DAY.pins[t.dataset.pin] = t.dataset.p; else delete DAY.pins[t.dataset.pin]; build(); toast('Rota refeita'); return; }
 });
@@ -517,16 +518,25 @@ $('#homeGps').addEventListener('click', setHomeGps);
 $('#homeFind').addEventListener('click', () => { const a = $('#homeAddr').value.trim(); if (a) setHomeAddr(a); });
 ['sTime','sSpeed','sSvc','sCommute','sSide'].forEach(id => $('#' + id).addEventListener('change', () => { S.start = $('#sTime').value || '08:30'; S.speed = Math.max(8, +$('#sSpeed').value || 20); S.svc = Math.max(1, +$('#sSvc').value || 2); S.commute = Math.max(0, +$('#sCommute').value || 0); S.side = $('#sSide').checked; saveAll(); toast('Salvo'); }));
 $('#gTest').addEventListener('click', async () => { S.gUrl = $('#gUrl').value.trim(); S.gTok = $('#gTok').value.trim(); saveAll(); $('#gMsg').textContent = 'Testando…';
-  try { const r = await gas('ping', {}); $('#gMsg').textContent = r && r.ok ? '✅ Conectado à sua planilha Google.' : '❌ ' + (r && r.error || 'Resposta inválida'); if (r && r.ok) { learnFrom(DAY ? DAY.pkgs : []); flush(); } }
-  catch (e) { $('#gMsg').textContent = '❌ Não conectou. Confira o link e se a implantação está como "Qualquer pessoa".'; } syncPill(); });
-$('#gPull').addEventListener('click', async () => { try { const r = await gas('pull', {}); if (!r || !r.ok) throw 0; let n = 0; for (const row of r.data) { if (!row.chave) continue; const L = LEARN[row.chave] || (LEARN[row.chave] = {}); Object.assign(L, { lat: +row.lat || L.lat, lng: +row.lng || L.lng, dlat: row.lat_entrega !== '' ? +row.lat_entrega : L.dlat, dlng: row.lng_entrega !== '' ? +row.lng_entrega : L.dlng, note: row.observacao || L.note, n: +row.entregas || L.n || 0, type: row.tipo || L.type }); n++; } saveAll(); $('#gMsg').textContent = `✅ ${n} endereços baixados.`; } catch { $('#gMsg').textContent = '❌ Não consegui baixar.'; } });
+  try { const r = await gas('ping', {}); $('#gMsg').textContent = r && r.ok ? '[[i:check]] Conectado à sua planilha Google.' : '[[i:x]] ' + (r && r.error || 'Resposta inválida'); if (r && r.ok) { learnFrom(DAY ? DAY.pkgs : []); flush(); } }
+  catch (e) { $('#gMsg').textContent = '[[i:x]] Não conectou. Confira o link e se a implantação está como "Qualquer pessoa".'; } syncPill(); });
+$('#gPull').addEventListener('click', async () => { try { const r = await gas('pull', {}); if (!r || !r.ok) throw 0; let n = 0; for (const row of r.data) { if (!row.chave) continue; const L = LEARN[row.chave] || (LEARN[row.chave] = {}); Object.assign(L, { lat: +row.lat || L.lat, lng: +row.lng || L.lng, dlat: row.lat_entrega !== '' ? +row.lat_entrega : L.dlat, dlng: row.lng_entrega !== '' ? +row.lng_entrega : L.dlng, note: row.observacao || L.note, n: +row.entregas || L.n || 0, type: row.tipo || L.type }); n++; } saveAll(); $('#gMsg').textContent = `[[i:check]] ${n} endereços baixados.`; } catch { $('#gMsg').textContent = '[[i:x]] Não consegui baixar.'; } });
 $('#bkOut').addEventListener('click', () => navigator.clipboard.writeText(JSON.stringify({ S, LEARN, LOG })).then(() => toast('Backup copiado'), () => toast('Não consegui copiar')));
 $('#newDay').addEventListener('click', () => { newDay(); go('chat'); });
 
+/* ---------- ícones: troca [[i:nome]] por SVG ---------- */
+const ICRE = /\[\[i:([a-z]+)\]\]/;
+function iconize(root){
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: n => ICRE.test(n.nodeValue) ? 1 : 3 }); const list = [];
+  while (w.nextNode()) list.push(w.currentNode);
+  for (const t of list) { const frag = document.createDocumentFragment(); t.nodeValue.split(/(\[\[i:[a-z]+\]\])/).forEach(part => { const m = part.match(/^\[\[i:([a-z]+)\]\]$/); if (m) { const tpl = document.createElement('template'); tpl.innerHTML = ic(m[1]); frag.appendChild(tpl.content); } else if (part) frag.appendChild(document.createTextNode(part)); }); t.replaceWith(frag); }
+}
+new MutationObserver(ms => { for (const m of ms) { if (m.type === 'characterData') { if (ICRE.test(m.target.nodeValue) && m.target.parentNode) iconize(m.target.parentNode); } else m.addedNodes.forEach(n => { if (n.nodeType === 1) iconize(n); else if (n.nodeType === 3 && ICRE.test(n.nodeValue) && n.parentNode) iconize(n.parentNode); }); } }).observe(document.body, { childList:true, subtree:true, characterData:true });
+
 /* ---------- início ---------- */
-if (location.hash.startsWith('#cfg=')) { try { const c = JSON.parse(decodeURIComponent(escape(atob(location.hash.slice(5))))); if (c.u) S.gUrl = c.u; if (c.t) S.gTok = c.t; saveAll(); toast('☁︎ Memória Google ligada neste celular', 4000); } catch {} history.replaceState(null, '', location.pathname); }
+if (location.hash.startsWith('#cfg=')) { try { const c = JSON.parse(decodeURIComponent(escape(atob(location.hash.slice(5))))); if (c.u) S.gUrl = c.u; if (c.t) S.gTok = c.t; saveAll(); toast('[[i:cloud]] Memória Google ligada neste celular', 4000); } catch {} history.replaceState(null, '', location.pathname); }
 if (DAY && DAY.date !== today() && DAY.pkgs.some(p => p.status === 'pend')) say(`<p>Bom dia! Ficaram ${DAY.pkgs.filter(p => p.status === 'pend').length} pacotes de ${esc(DAY.date)} sem baixa. Quer continuar com eles ou começar do zero?</p>`, 'bot', [['open:rota','Continuar','sig'], ['newday','Começar dia novo','ghost']]);
-if (!CHAT.length) say(`<p>Olá, Kevin! 👋 Eu monto sua rota.</p><p>📎 Mande as planilhas do dia (Shopee, Amazon, Mercado Livre, Shein…) ou cole os endereços aqui.</p>${S.home ? '' : '<p>🏠 Primeiro, escreva <b>casa</b> quando estiver em casa, para eu salvar o início e o fim da rota.</p>'}`);
+if (!CHAT.length) say(`<p>Olá, Kevin! Eu monto sua rota.</p><p>[[i:clip]] Mande as planilhas do dia (Shopee, Amazon, Mercado Livre, Shein…) ou cole os endereços aqui.</p>${S.home ? '' : '<p>[[i:home]] Primeiro, escreva <b>casa</b> quando estiver em casa, para eu salvar o início e o fim da rota.</p>'}`);
 drawChat(); render(); flush();
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').then(r => { r.addEventListener('updatefound', () => { const w = r.installing; w && w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) toast('Nova versão instalada — reabra o app', 5000); }); }); });
 window.__rb = { build, currentPlan, get PLAN(){ return PLAN; }, get DAY(){ return DAY; }, S, findPkg, onFiles, onText };
