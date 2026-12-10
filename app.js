@@ -2,7 +2,7 @@
    Tudo roda no celular. Dados ficam no aparelho e, se configurado, na sua planilha Google. */
 'use strict';
 (() => {
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
@@ -119,6 +119,56 @@ function toPkgs(body, map, plat){
     pk.push(p);
   });
   return pk;
+}
+/* ---------- PDF ---------- */
+function loadScript(src){ return new Promise((res, rej) => { if (document.querySelector(`script[src="${src}"]`)) return res(); const sc = document.createElement('script'); sc.src = src; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); }); }
+async function pdfLines(file){
+  await loadScript('vendor/pdf.min.js');
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
+  const doc = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise; const lines = [];
+  for (let n = 1; n <= doc.numPages; n++) {
+    const pg = await doc.getPage(n), tc = await pg.getTextContent(); const rows = [];
+    for (const it of tc.items) { if (!it.str.trim()) continue; const y = it.transform[5], x = it.transform[4]; let row = rows.find(r => Math.abs(r.y - y) < 3); if (!row) rows.push(row = { y, items: [] }); row.items.push({ x, s: it.str }); }
+    rows.sort((a,b) => b.y - a.y).forEach(r => lines.push(r.items.sort((a,b) => a.x - b.x).map(i => i.s).join(' ').replace(/\s+/g,' ').trim()));
+  }
+  return lines;
+}
+const RE_TN = /\b(BR[0-9A-Z]{11,15}|SPX[0-9A-Z]{8,}|TBA\d{9,}|MEL\d{6,}|[A-Z]{2}\d{9}[A-Z]{2}|\d{12,16})\b/;
+const RE_ST = /\b(rua|r\.|av\.?|avenida|pra[cç]a|p[cç]a\.?|travessa|tv\.?|alameda|al\.|estrada|estr\.?|rodovia|rod\.?|largo|viela|beco|via|servid[aã]o)\s+[^,]{2,}?,?\s*(n[º°o.]?\s*)?\d{1,6}/i;
+const RE_CEP = /\b\d{5}-?\d{3}\b/;
+function pdfToPkgs(lines, plat){
+  const out = []; let cur = null;
+  const push = () => { if (cur && cur.addr) out.push(cur); cur = null; };
+  lines.forEach((ln, i) => {
+    const st = ln.match(RE_ST);
+    if (st) { push(); const before = ln.slice(0, st.index).trim(), prev = lines[i-1] || '', lead = before.match(/^#?\s*(\d{1,4})\b/) || ln.match(/^#?\s*(\d{1,4})\s/) || prev.match(/\b(?:parada|ordem|seq(?:u[eê]ncia)?|stop|#)\s*:?\s*(\d{1,4})\b/i);
+      cur = { addr: ln.slice(st.index).replace(RE_TN, '').replace(RE_CEP, '').replace(/\s+/g, ' ').trim(), seq: lead ? lead[1] : '', tn: '', cep: '', bairro: '' };
+      const t = ln.match(RE_TN) || (lines[i-1] || '').match(RE_TN); if (t) cur.tn = t[1];
+      const c = ln.match(RE_CEP); if (c) cur.cep = c[0];
+      return; }
+    if (!cur) return;
+    const t = ln.match(RE_TN); if (t && !cur.tn) cur.tn = t[1];
+    const c = ln.match(RE_CEP); if (c && !cur.cep) cur.cep = c[0];
+    if (!cur.compl && /\b(ap|apto|apartamento|bloco|sala|loja|casa|fundos|cj|conj)\b/i.test(ln) && ln.length < 60 && !RE_TN.test(ln)) cur.addr += ', ' + ln;
+  });
+  push();
+  return out.map((o, i) => { const pa = parseAddr(o.addr); pa.compl = pa.compl.replace(/\s+(centro|biquinha|itarar[eé]|gonzaguinha|vila [a-zà-ú]+|jardim [a-zà-ú ]+|parque [a-zà-ú ]+)$/i, m => { o.bairro = o.bairro || m.trim(); return ''; }).trim(); const p = { id: o.tn || `${plat}-pdf-${Date.now().toString(36)}-${i}`, plat, src: SRC, row: i, seq: o.seq, full: o.addr, street: pa.street, num: pa.num, compl: pa.compl, bairro: o.bairro, city: '', cep: o.cep, name: '', phone: '', notes: '', lat: null, lng: null, win: parseWindows(o.addr), kind: kindOf(o.addr), status: 'pend', cargo: null, spot: null }; p.key = keyOf(p); return p; });
+}
+async function onPdf(f){
+  say(`<p>[[i:loader]] Lendo o PDF…</p>`);
+  try {
+    const lines = await pdfLines(f); let plat = detectPlat(f.name, lines.slice(0, 30)); if (plat === 'outra' && lines.some(l => /\bBR\d{10,}/.test(l))) plat = 'shopee';
+    SRC = 'f' + Date.now().toString(36);
+    const pk = pdfToPkgs(lines, plat); CHAT.pop();
+    if (!pk.length) return say('<p>Não encontrei endereços nesse PDF. Se for uma imagem escaneada, mande a planilha em Excel/CSV ou me envie o PDF no chat do Claude para eu ajustar o leitor.</p>');
+    startDayIfNeeded(); const ids = new Set(DAY.pkgs.map(p => p.id)); const novos = pk.filter(p => !ids.has(p.id));
+    DAY.pkgs.push(...novos); DAY.files = DAY.files || []; DAY.files.push({ bid: SRC, name: f.name, plat, at: Date.now() });
+    say(`<p>[[i:loader]] Procurando ${novos.length} endereços no mapa…</p>`);
+    const sem = await geocodeMissing(novos); learnFrom(novos); saveAll(); CHAT.pop();
+    const comSeq = novos.filter(p => p.seq).length;
+    say(`<p><span class="plat" style="background:${PLAT[plat][1]}">${PLAT[plat][0]}</span> PDF lido: <b>${novos.length} pacotes</b> em <b>${new Set(novos.map(p => p.key)).size} endereços</b>${comSeq ? `, ${comSeq} com número de ordem` : ''}.</p>${sem ? `<p>[[i:alert]] ${sem} endereços não encontrados no mapa — ficam no fim.</p>` : ''}<p class="meta">Confira: ${novos.slice(0, 3).map(p => esc((p.seq ? p.seq + ' · ' : '') + p.street + ', ' + p.num)).join(' / ')}…</p>`, 'bot',
+      [['build','[[i:map]] Montar rota','sig'], [`del:${SRC}`, '[[i:trash]] Excluir este PDF', 'ghost']]);
+  } catch (e) { CHAT.pop(); say(`<p>Não consegui ler esse PDF (${esc(e.message || e)}).</p>`); }
 }
 function linesToPkgs(text){
   return text.split(/\n+/).map(l => l.trim()).filter(l => /\d/.test(l) && l.length > 6).map((l,i) => {
@@ -293,6 +343,7 @@ const PENDING = { files: [] };
 async function onFiles(files){
   for (const f of files) {
     say(`<p>[[i:clip]] ${esc(f.name)}</p>`, 'me');
+    if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') { await onPdf(f); continue; }
     try {
       const { head, body } = await rowsFromFile(f);
       const map = detectCols(head), plat = detectPlat(f.name, head);
