@@ -2,7 +2,7 @@
    Tudo roda no celular. Dados ficam no aparelho e, se configurado, na sua planilha Google. */
 'use strict';
 (() => {
-const VERSION = '1.5.0';
+const VERSION = '1.6.0';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
@@ -35,7 +35,7 @@ function parseAddr(full){
   const raw = String(full||'').trim();
   const m = raw.match(/^(.+?)[,\s]+(n[º°o.]?\s*)?(\d{1,6}[a-zA-Z]?|s\/?n)\b[\s,\-]*(.*)$/i);
   let street = raw, num = '', compl = '';
-  if (m) { street = m[1].replace(/[,\s]+$/,''); num = m[3].toUpperCase(); compl = m[4].replace(/^[,\s\-]+/,''); }
+  if (m) { street = m[1].replace(/[,\s]+$/,''); num = m[3].toUpperCase(); compl = m[4].replace(/^[,\s\-]+/,''); const sl = street.match(/^(.+?)\s*\/\s*(.+)$/); if (sl) { street = sl[1]; compl = [sl[2], compl].filter(Boolean).join(', '); } }
   compl = compl.replace(/,?\s*(centro|bairro)?\s*,?\s*(s[aã]o vicente|santos|praia grande|guaruj[aá]|cubat[aã]o)\b.*$/i,'').trim();
   return { street, num, compl };
 }
@@ -51,7 +51,7 @@ function parseWindows(txt){
   while ((m = re.exec(txt||''))) { const a = +m[1]*60 + +(m[2]||0), b = +m[3]*60 + +(m[4]||0); if (b > a && b <= 24*60) out.push([a,b]); }
   return out;
 }
-const keyOf = p => `${normStreet(p.street)}|${fold(p.num)}|${fold(p.city)}`;
+const keyOf = p => `${normStreet(p.street).replace(/^(rua|avenida|praca|travessa|alameda|rodovia|estrada) /,'')}|${fold(p.num)}|${fold(p.city)}`;
 const isAvenue = st => /^(avenida|rodovia|estrada)\b/.test(normStreet(st));
 
 /* ---------- distância ---------- */
@@ -122,17 +122,39 @@ function toPkgs(body, map, plat){
 }
 /* ---------- PDF ---------- */
 function loadScript(src){ return new Promise((res, rej) => { if (document.querySelector(`script[src="${src}"]`)) return res(); const sc = document.createElement('script'); sc.src = src; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); }); }
-async function pdfLines(file){
+async function pdfCells(file){
   await loadScript('vendor/pdf.min.js');
   pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
-  const doc = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise; const lines = [];
+  const doc = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise; const cells = [];
   for (let n = 1; n <= doc.numPages; n++) {
-    const pg = await doc.getPage(n), tc = await pg.getTextContent(); const rows = [];
-    for (const it of tc.items) { if (!it.str.trim()) continue; const y = it.transform[5], x = it.transform[4]; let row = rows.find(r => Math.abs(r.y - y) < 3); if (!row) rows.push(row = { y, items: [] }); row.items.push({ x, s: it.str }); }
-    rows.sort((a,b) => b.y - a.y).forEach(r => lines.push(r.items.sort((a,b) => a.x - b.x).map(i => i.s).join(' ').replace(/\s+/g,' ').trim()));
+    const pg = await doc.getPage(n), tc = await pg.getTextContent();
+    const items = tc.items.filter(it => it.str && it.str.trim()).map(it => ({ x: it.transform[4], y: it.transform[5], w: it.width || 0, s: it.str }));
+    items.sort((a,b) => b.y - a.y || a.x - b.x);
+    for (const it of items) {
+      const c = cells.find(c => c.page === n && Math.abs(c.y - it.y) < 2.5 && it.x - c.xe < 8 && it.x >= c.x - 1);
+      if (c) { c.s += (it.x - c.xe > 1.5 ? ' ' : '') + it.s; c.xe = it.x + it.w; }
+      else cells.push({ page: n, y: it.y, x: it.x, xe: it.x + it.w, s: it.s });
+    }
   }
-  return lines;
+  cells.sort((a,b) => a.page - b.page || b.y - a.y || a.x - b.x);
+  return cells;
 }
+function linesFromCells(cells){ const out = []; let cur = null; for (const c of cells) { if (cur && cur.page === c.page && Math.abs(cur.y - c.y) < 2.5) cur.s += '  ' + c.s; else out.push(cur = { page: c.page, y: c.y, s: c.s }); } return out.map(l => l.s.replace(/\s+/g, ' ').trim()); }
+/* junta pedaços quebrados no fim da linha: "Pedr"+"o" = "Pedro", "35"+"7" = "357" */
+function smartJoin(parts){ return parts.reduce((a, b) => { if (!a) return b; const L = a.slice(-1), F = b[0];
+  const glue = (/[A-Za-zÀ-ÿ]/.test(L) && /[a-zà-ÿ]/.test(F)) || (/\d/.test(L) && /\d/.test(F)) || (/[A-ZÀ-Þ]/.test(L) && /[A-ZÀ-Þ]/.test(F) && !/\s[A-ZÀ-Þ]$/.test(a));
+  return a + (glue ? '' : ' ') + b; }, '').replace(/\s+/g, ' '); }
+async function pdfLines(file){ return linesFromCells(await pdfCells(file)); }
+/* PDF exportado do Spoke/Circuit: coluna de notas "AT…; ordem; parada; código; endereço; bairro;" */
+function spokeRecords(cells){
+  const notes = cells.filter(c => /^AT[0-9A-Z]{6,};/.test(c.s)); if (notes.length < 2) return null;
+  const xs = notes.map(c => Math.round(c.x)).sort((a,b) => a - b), X = xs[Math.floor(xs.length / 2)];
+  const col = cells.filter(c => Math.abs(c.x - X) < 6).map(c => c.s.trim());
+  const txt = smartJoin(col), out = [], re = /(AT[0-9A-Z]{6,});\s*([^;]*);\s*([^;]*);\s*([A-Z]{2}[0-9A-Z]{8,}|[^;]{6,30});\s*([^;]+);\s*([^;]*);/g; let m;
+  while ((m = re.exec(txt))) out.push({ seq: m[2].trim() === '-' ? '' : m[2].trim(), stop: m[3].trim(), tn: m[4].replace(/\s/g, ''), addr: m[5].trim(), bairro: m[6].trim() });
+  return out.length ? out : null;
+}
+function homeFromPdf(lines){ for (const l of lines.slice(-6)) { const m = l.match(/^(.*?\d{5}-?\d{3})\s+\d{1,2}:\d{2}\s+Destino/i); if (m) return m[1]; } return ''; }
 const RE_TN = /\b(BR[0-9A-Z]{11,15}|SPX[0-9A-Z]{8,}|TBA\d{9,}|MEL\d{6,}|[A-Z]{2}\d{9}[A-Z]{2}|\d{12,16})\b/;
 const RE_ST = /\b(rua|r\.|av\.?|avenida|pra[cç]a|p[cç]a\.?|travessa|tv\.?|alameda|al\.|estrada|estr\.?|rodovia|rod\.?|largo|viela|beco|via|servid[aã]o)\s+[^,]{2,}?,?\s*(n[º°o.]?\s*)?\d{1,6}/i;
 const RE_CEP = /\b\d{5}-?\d{3}\b/;
@@ -157,9 +179,12 @@ function pdfToPkgs(lines, plat){
 async function onPdf(f){
   say(`<p>[[i:loader]] Lendo o PDF…</p>`);
   try {
-    const lines = await pdfLines(f); let plat = detectPlat(f.name, lines.slice(0, 30)); if (plat === 'outra' && lines.some(l => /\bBR\d{10,}/.test(l))) plat = 'shopee';
+    const cells = await pdfCells(f), lines = linesFromCells(cells); let plat = detectPlat(f.name, lines.slice(0, 30)); if (plat === 'outra' && lines.some(l => /\bBR\d{10,}/.test(l))) plat = 'shopee';
     SRC = 'f' + Date.now().toString(36);
-    const pk = pdfToPkgs(lines, plat); CHAT.pop();
+    const rec = spokeRecords(cells);
+    const pk = rec ? rec.map((o, i) => { const pa = parseAddr(o.addr); const p = { id: o.tn || `${plat}-pdf-${i}`, plat, src: SRC, row: i, ref: i + 1, seq: o.seq, full: o.addr, street: pa.street, num: pa.num, compl: pa.compl, bairro: o.bairro, city: 'São Vicente', cep: '', name: '', phone: '', notes: '', lat: null, lng: null, win: parseWindows(o.addr), kind: kindOf(o.addr), status: 'pend', cargo: null, spot: null }; if (/s[aã]o vicente/i.test(lines.join(' ')) === false) p.city = ''; p.key = keyOf(p); return p; }) : pdfToPkgs(lines, plat);
+    if (rec && !S.home) { const h = homeFromPdf(lines); if (h) { const hp = { street: h, num: '', city: '', key: 'casa', lat: null }; await geocodeMissing([hp]); if (hp.lat != null) { S.home = { lat: hp.lat, lng: hp.lng, label: h }; saveAll(); } } }
+    CHAT.pop();
     if (!pk.length) return say('<p>Não encontrei endereços nesse PDF. Se for uma imagem escaneada, mande a planilha em Excel/CSV ou me envie o PDF no chat do Claude para eu ajustar o leitor.</p>');
     startDayIfNeeded(); const ids = new Set(DAY.pkgs.map(p => p.id)); const novos = pk.filter(p => !ids.has(p.id));
     DAY.pkgs.push(...novos); DAY.files = DAY.files || []; DAY.files.push({ bid: SRC, name: f.name, plat, at: Date.now() });
@@ -290,12 +315,12 @@ function build(fromGps){
   const pins = DAY.pins || {};
   const appOrd = optimize(st, from, t0, pins);
   // ordem da planilha: Ordem/Sequência quando existe, senão a ordem das linhas
-  const rank = s => Math.min(...s.pk.map(p => { const n = parseFloat(p.seq); return isFinite(n) ? n : 1e6 + (p.row || 0); }));
+  const rank = s => Math.min(...s.pk.map(p => { if (p.ref != null) return p.ref; const n = parseFloat(p.seq); return isFinite(n) ? n : 1e6 + (p.row || 0); }));
   const refOrd = st.map((s,i) => i).sort((a,b) => rank(st[a]) - rank(st[b]));
   const adjOrd = optimize(st, from, t0, pins, refOrd);
   const km = o => { let d = 0, prev = from; o.forEach(i => { if (prev) d += hav(prev, st[i]); prev = st[i]; }); if (prev && S.home) d += hav(prev, S.home); return d * 1.35 / 1000; };
   const met = o => { const r = simulate(o, st, from, t0); return { km: +km(o).toFixed(1), end: Math.round(r.end), re: r.re, late: Math.round(r.late), cost: r.cost }; };
-  const hasRef = st.some(s => s.pk.some(p => isFinite(parseFloat(p.seq))));
+  const hasRef = st.some(s => s.pk.some(p => p.ref != null || isFinite(parseFloat(p.seq))));
   DAY.cmp = { hasRef, ref: met(refOrd), adj: met(adjOrd), app: met(appOrd) };
   const orders = { ref: refOrd, adj: adjOrd, app: appOrd };
   let mode = DAY.mode || 'best';
