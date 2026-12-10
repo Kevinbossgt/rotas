@@ -2,7 +2,7 @@
    Tudo roda no celular. Dados ficam no aparelho e, se configurado, na sua planilha Google. */
 'use strict';
 (() => {
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
@@ -98,6 +98,7 @@ function rowsFromFile(file){
     return { head: rows[hi].map(String), body: rows.slice(hi+1) };
   });
 }
+let SRC = '';
 function toPkgs(body, map, plat){
   const pk = [], g = (r,f) => map[f] != null ? r[map[f]] : '';
   body.forEach((r, i) => {
@@ -107,7 +108,7 @@ function toPkgs(body, map, plat){
     const compl = [pa.compl, String(g(r,'compl')||'').trim()].filter(Boolean).join(', ');
     const lat = parseFloat(String(g(r,'lat')).replace(',','.')), lng = parseFloat(String(g(r,'lng')).replace(',','.'));
     const notes = String(g(r,'notes')||'').trim();
-    const p = { id: String(g(r,'tn')||'').trim() || `${plat}-${Date.now().toString(36)}-${i}`, plat,
+    const p = { id: String(g(r,'tn')||'').trim() || `${plat}-${Date.now().toString(36)}-${i}`, plat, src: SRC,
       seq: String(g(r,'seq')??'').trim(), full: addrTxt, street: pa.street, num, compl,
       bairro: String(g(r,'bairro')||'').trim(), city: String(g(r,'city')||'').trim(), cep: String(g(r,'cep')||'').trim(),
       name: String(g(r,'name')||'').trim(), phone: String(g(r,'phone')||'').trim(), notes,
@@ -121,7 +122,7 @@ function toPkgs(body, map, plat){
 }
 function linesToPkgs(text){
   return text.split(/\n+/).map(l => l.trim()).filter(l => /\d/.test(l) && l.length > 6).map((l,i) => {
-    const pa = parseAddr(l); const p = { id:`txt-${Date.now().toString(36)}-${i}`, plat:'outra', seq:'', full:l, street:pa.street, num:pa.num, compl:pa.compl, bairro:'', city:'', cep:'', name:'', phone:'', notes:'', lat:null, lng:null, win:parseWindows(l), kind:kindOf(l), status:'pend', cargo:null, spot:null };
+    const pa = parseAddr(l); const p = { id:`txt-${Date.now().toString(36)}-${i}`, plat:'outra', src: SRC, seq:'', full:l, street:pa.street, num:pa.num, compl:pa.compl, bairro:'', city:'', cep:'', name:'', phone:'', notes:'', lat:null, lng:null, win:parseWindows(l), kind:kindOf(l), status:'pend', cargo:null, spot:null };
     p.key = keyOf(p); return p;
   });
 }
@@ -294,11 +295,13 @@ function askMapping(fi){
 }
 async function commitFile(fi){
   const F = PENDING.files[fi];
+  F.bid = F.bid || 'f' + Date.now().toString(36); SRC = F.bid;
   const pk = toPkgs(F.body, F.map, F.plat);
   if (!pk.length) { say('<p>Não achei endereços nessa planilha.</p>'); return; }
   startDayIfNeeded();
   const ids = new Set(DAY.pkgs.map(p => p.id)); const novos = pk.filter(p => !ids.has(p.id));
   DAY.pkgs.push(...novos);
+  DAY.files = (DAY.files || []).filter(x => x.bid !== F.bid); DAY.files.push({ bid:F.bid, name:F.name, plat:F.plat, at:Date.now() });
   say(`<p>[[i:loader]] Lendo ${novos.length} pacotes…</p>`);
   const sem = await geocodeMissing(novos);
   learnFrom(novos);
@@ -309,7 +312,7 @@ async function commitFile(fi){
   say(`<p><span class="plat" style="background:${PLAT[F.plat][1]}">${PLAT[F.plat][0]}</span> <b>${novos.length} pacotes</b> em <b>${keys.size} endereços</b>${pk.length - novos.length ? ` (${pk.length - novos.length} repetidos ignorados)` : ''}.</p>
   ${same.length ? `<p>[[i:users]] ${same.length} endereços com mais de 1 pacote.</p>` : ''}${win ? `<p>[[i:clock]] ${win} com janela de horário.</p>` : ''}${com ? `<p>[[i:building]] ${com} comerciais (horário comercial).</p>` : ''}${sem ? `<p>[[i:alert]] ${sem} sem localização — ficam no fim da lista.</p>` : ''}
   <p>Total do dia: <b>${DAY.pkgs.length} pacotes</b>. Mande outra planilha (Amazon, Mercado Livre, Shein…) ou monte a rota.</p>`, 'bot',
-  [['build','[[i:map]] Montar rota','sig'], [`map:${fi}`, 'Ajustar colunas', 'ghost'], ['newday','Limpar dia','ghost']]);
+  [['build','[[i:map]] Montar rota','sig'], [`map:${fi}`, 'Ajustar colunas', 'ghost'], [`del:${F.bid}`, '[[i:trash]] Excluir esta planilha', 'ghost']]);
 }
 function startDayIfNeeded(){ if (!DAY || DAY.date !== today()) DAY = { date: today(), pkgs: [], order: null, pins: {} }; }
 async function onText(t){
@@ -319,10 +322,11 @@ async function onText(t){
   if (/^(rota|montar|otimiza)/.test(c)) return doBuild();
   if (/^(semana|resumo)/.test(c)) { go('semana'); return say('<p>Abri o resumo da semana.</p>'); }
   if (/^(carga|carregar)/.test(c)) { go('carga'); return; }
+  if (/^(excluir|apagar|deletar|remover)/.test(c)) return listFiles();
   if (/^(limpar|novo dia|dia novo)/.test(c)) return newDay();
   if (/^casa\b/.test(c)) { const a = t.replace(/^casa[:\s]*/i,''); if (a.length > 6) return setHomeAddr(a); return setHomeGps(); }
   const pk = linesToPkgs(t);
-  if (pk.length) { startDayIfNeeded(); DAY.pkgs.push(...pk); say(`<p>[[i:loader]] Procurando ${pk.length} endereço(s)…</p>`); const sem = await geocodeMissing(pk); saveAll(); CHAT.pop();
+  if (pk.length) { startDayIfNeeded(); const bid = 'f' + Date.now().toString(36); pk.forEach(p => p.src = bid); DAY.files = DAY.files || []; DAY.files.push({ bid, name:'Endereços digitados', plat:'outra', at:Date.now() }); DAY.pkgs.push(...pk); say(`<p>[[i:loader]] Procurando ${pk.length} endereço(s)…</p>`); const sem = await geocodeMissing(pk); saveAll(); CHAT.pop();
     return say(`<p>Adicionei <b>${pk.length}</b> endereço(s)${sem ? `, ${sem} sem localização` : ''}. Total: ${DAY.pkgs.length} pacotes.</p>`, 'bot', [['build','[[i:map]] Montar rota','sig']]); }
   say('<p>Não entendi. Mande a planilha pelo [[i:clip]], cole endereços (um por linha) ou escreva <b>ajuda</b>.</p>');
 }
@@ -336,6 +340,31 @@ async function doBuild(){
   const km = PLAN.reduce((a,c,i) => a + (i ? hav(PLAN[i-1].park, c.park) : 0), 0) * 1.35 / 1000;
   say(`<p>[[i:check]] Rota pronta: <b>${PLAN.length} paradas de carro</b> para <b>${r.pk} pacotes</b>, ~${km.toFixed(1)} km no bairro.</p><p>Saindo ${hhmm(DAY.t0 - (S.home ? 0 : 0))}, termina em casa por volta de <b>${hhmm(ENDT)}</b>.</p>`, 'bot',
     [['open:rota','Abrir rota','sig'], ['open:carga','[[i:box]] Carregar carro',''], ['gm','Google Maps','ghost']]);
+}
+function filesOfDay(){
+  if (!DAY) return [];
+  const list = (DAY.files || []).map(f => ({ ...f, n: DAY.pkgs.filter(p => p.src === f.bid).length })).filter(f => f.n);
+  const orf = DAY.pkgs.filter(p => !p.src || !(DAY.files || []).some(f => f.bid === p.src));
+  const byPlat = groupBy(orf, p => p.plat);
+  byPlat.forEach(g => list.push({ bid: 'old:' + g[0].plat, name: 'Planilha ' + PLAT[g[0].plat][0] + ' (importada antes)', plat: g[0].plat, n: g.length }));
+  return list;
+}
+function deleteFile(bid){
+  if (!DAY) return 0;
+  const match = p => bid.startsWith('old:') ? ((!p.src || !(DAY.files || []).some(f => f.bid === p.src)) && p.plat === bid.slice(4)) : p.src === bid;
+  const gone = DAY.pkgs.filter(match), ids = new Set(gone.map(p => p.id));
+  DAY.pkgs = DAY.pkgs.filter(p => !match(p)); DAY.files = (DAY.files || []).filter(f => f.bid !== bid);
+  LOG = LOG.filter(x => !(x.d === DAY.date && ids.has(x.tn)));
+  if (DAY.order) { if (DAY.pkgs.length) build(); else DAY.order = null; }
+  saveAll(); render(); return gone.length;
+}
+function listFiles(){
+  const fs = filesOfDay(); if (!fs.length) return say('<p>Não há planilhas na rota de hoje.</p>');
+  say('<p>Qual planilha você quer excluir?</p>' + fs.map(f => `<p><span class="plat" style="background:${PLAT[f.plat][1]}">${PLAT[f.plat][0]}</span> ${esc(f.name)} · ${f.n} pacotes</p>`).join(''), 'bot', [...fs.map(f => [`del:${f.bid}`, '[[i:trash]] ' + f.name.slice(0, 28), 'ghost']), ['newday', 'Apagar tudo do dia', 'bad']]);
+}
+function askDelete(bid){
+  const f = filesOfDay().find(x => x.bid === bid); if (!f) return say('<p>Essa planilha já foi excluída.</p>');
+  say(`<p>[[i:trash]] Excluir <b>${esc(f.name)}</b> (${f.n} pacotes) da rota de hoje? Isso não pode ser desfeito.</p>`, 'bot', [[`delok:${bid}`, 'Sim, excluir', 'bad'], ['delno', 'Cancelar', 'ghost']]);
 }
 function newDay(){ DAY = { date: today(), pkgs: [], order: null, pins: {} }; saveAll(); render(); say('<p>[[i:trash]] Dia limpo. Mande as planilhas de hoje.</p>'); }
 
@@ -460,7 +489,12 @@ function renderSemana(){
 }
 
 /* ---------- ajustes ---------- */
+function renderFiles(){
+  const box = $('#files'); if (!box) return; const fs = filesOfDay();
+  box.innerHTML = fs.length ? fs.map(f => `<div class="mala-i"><span class="plat" style="background:${PLAT[f.plat][1]}">${PLAT[f.plat][0]}</span><div style="flex:1"><b>${esc(f.name)}</b><br><span class="meta">${f.n} pacotes</span></div><button class="btn sm bad" data-delf="${esc(f.bid)}">[[i:trash]] Excluir</button></div>`).join('') : '<p class="mut">Nenhuma planilha hoje.</p>';
+}
 function renderAj(){
+  renderFiles();
   $('#homeTxt').textContent = S.home ? `${S.home.label} (${S.home.lat.toFixed(5)}, ${S.home.lng.toFixed(5)})` : 'Não definida';
   $('#sTime').value = S.start; $('#sSpeed').value = S.speed; $('#sSvc').value = S.svc; $('#sCommute').value = S.commute; $('#sSide').checked = S.side;
   $('#gUrl').value = S.gUrl; $('#gTok').value = S.gTok; $('#ver').textContent = `Versão ${VERSION} · ${Object.keys(LEARN).length} endereços na memória`;
@@ -487,6 +521,10 @@ $('#msgs').addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if (!b) return; const a = b.dataset.act;
   if (a === 'build') return doBuild();
   if (a === 'newday') return newDay();
+  if (a.startsWith('del:')) return askDelete(a.slice(4));
+  if (a.startsWith('delok:')) { const n = deleteFile(a.slice(6)); return say(`<p>[[i:check]] Excluí ${n} pacotes. Agora o dia tem ${DAY ? DAY.pkgs.length : 0} pacotes.</p>`, 'bot', DAY && DAY.pkgs.length ? [['build','[[i:map]] Refazer rota','sig']] : null); }
+  if (a === 'delno') return say('<p>Ok, não excluí nada.</p>');
+  if (a === 'dellist') return listFiles();
   if (a === 'gm') { go('rota'); return; }
   if (a.startsWith('open:')) return go(a.slice(5));
   if (a.startsWith('map:')) { const fi = +a.slice(4); const tbl = b.closest('.m').querySelector('.map-tbl');
@@ -522,6 +560,9 @@ $('#gTest').addEventListener('click', async () => { S.gUrl = $('#gUrl').value.tr
   catch (e) { $('#gMsg').textContent = '[[i:x]] Não conectou. Confira o link e se a implantação está como "Qualquer pessoa".'; } syncPill(); });
 $('#gPull').addEventListener('click', async () => { try { const r = await gas('pull', {}); if (!r || !r.ok) throw 0; let n = 0; for (const row of r.data) { if (!row.chave) continue; const L = LEARN[row.chave] || (LEARN[row.chave] = {}); Object.assign(L, { lat: +row.lat || L.lat, lng: +row.lng || L.lng, dlat: row.lat_entrega !== '' ? +row.lat_entrega : L.dlat, dlng: row.lng_entrega !== '' ? +row.lng_entrega : L.dlng, note: row.observacao || L.note, n: +row.entregas || L.n || 0, type: row.tipo || L.type }); n++; } saveAll(); $('#gMsg').textContent = `[[i:check]] ${n} endereços baixados.`; } catch { $('#gMsg').textContent = '[[i:x]] Não consegui baixar.'; } });
 $('#bkOut').addEventListener('click', () => navigator.clipboard.writeText(JSON.stringify({ S, LEARN, LOG })).then(() => toast('Backup copiado'), () => toast('Não consegui copiar')));
+document.addEventListener('click', e => { const b = e.target.closest('[data-delf]'); if (!b) return;
+  if (b.dataset.sure) { const n = deleteFile(b.dataset.delf); toast(`Excluí ${n} pacotes`); renderFiles(); return; }
+  b.dataset.sure = '1'; b.innerHTML = '[[i:alert]] Toque de novo para confirmar'; setTimeout(() => { if (b.isConnected) { delete b.dataset.sure; b.innerHTML = '[[i:trash]] Excluir'; } }, 4000); });
 $('#newDay').addEventListener('click', () => { newDay(); go('chat'); });
 
 /* ---------- ícones: troca [[i:nome]] por SVG ---------- */
