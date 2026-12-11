@@ -2,7 +2,7 @@
    Tudo roda no celular. Dados ficam no aparelho e, se configurado, na sua planilha Google. */
 'use strict';
 (() => {
-const VERSION = '1.9.0';
+const VERSION = '1.9.1';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
@@ -420,6 +420,8 @@ async function onText(t){
   if (/^(rota|montar|otimiza)/.test(c)) return doBuild();
   if (/^(semana|resumo)/.test(c)) { go('semana'); return say('<p>Abri o resumo da semana.</p>'); }
   if (/^(carga|carregar)/.test(c)) { go('carga'); return; }
+  const cfgM = t.match(/#cfg=([A-Za-z0-9+\/=]+)/);
+  if (cfgM) { try { const cc = JSON.parse(decodeURIComponent(escape(atob(cfgM[1])))); if (cc.u) S.gUrl = cc.u; if (cc.t) S.gTok = cc.t; S.viewer = !!cc.v; save('settings', S); syncPill(); pushDay(); return say(cc.v ? '<p>[[i:map]] Pronto! Este celular agora mostra a rota do Kevin. Feche e abra o app.</p>' : '<p>[[i:cloud]] Memória Google ligada neste app! Agora o Compartilhar funciona.</p>'); } catch { return say('<p>Esse link de configuração está incompleto. Copie ele inteiro.</p>'); } }
   if (/^(pdf|imprimir|impress)/.test(c)) return printRoute();
   if (/^(compartilhar|mae|mãe|enviar link)/.test(c)) return shareRoute();
   if (/^(excluir|apagar|deletar|remover)/.test(c)) return listFiles();
@@ -678,6 +680,7 @@ $('#msgs').addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if (!b) return; const a = b.dataset.act;
   if (a === 'build') return doBuild();
   if (a === 'pdf') return printRoute();
+  if (a === 'pdfshare') { const f = LASTPDF; if (f && navigator.share) { try { await navigator.share({ files:[f], title:'Rota do dia' }); } catch {} } else toast('Toque em Abrir PDF'); return; }
   if (a === 'newday') return newDay();
   if (a.startsWith('use:')) { DAY.mode = a.slice(4); saveAll(); CHAT.splice(-1); return doBuild(); }
   if (a.startsWith('del:')) return askDelete(a.slice(4));
@@ -742,17 +745,29 @@ async function pullDay(){
   if (!S.viewer || !S.gUrl) return;
   try { const r = await gas('getDay', {}); if (r && r.ok && r.data && r.data.DAY) { DAY = r.data.DAY; if (r.data.home) S.home = r.data.home; save('day', DAY); $('#sub').textContent = 'rota do Kevin · ' + new Date(r.data.at).toLocaleTimeString('pt-BR', { hour:'2-digit', minute:'2-digit' }); render(); } } catch {}
 }
-function printRoute(){
+let LASTPDF = null;
+function buildPdf(){
+  const { jsPDF } = window.jspdf; const doc = new jsPDF({ unit:'mm', format:'a4' });
+  const P = piles(); const clean = t => String(t || '').replace(/\[\[i:[a-z]+\]\]\s*/g, '');
+  const body = PLAN.flatMap(c => { const pl = pileOf(c, P); return c.addrs.flatMap(a => a.pk.map(p => { const cg = CARGO.find(x => x[0] === p.cargo); const adv = advice(p, c);
+    return [String(c.n), ordemTxt(p), `${p.street}, ${p.num}${p.compl ? ' - ' + p.compl : ''}\n${p.bairro}${a.walk >= 15 ? ' · a pé ' + Math.round(a.walk/10)*10 + ' m' : ''}${a.win.length ? ' · horário ' + a.win.map(w => hhmm(w[0]) + '-' + hhmm(w[1])).join('/') : ''}\n${p.id}`, hhmm(a.eta), pl ? pl.L : '', (cg ? clean(cg[1]) + '\n' : '') + (adv ? adv.fase : ''), p.status === 'ok' ? 'OK' : '']; })); });
+  const d = new Date(), tot = body.length;
+  doc.setFontSize(15); doc.text(`Rota do dia - ${d.toLocaleDateString('pt-BR')}`, 10, 12);
+  doc.setFontSize(9); doc.text(`${PLAN.length} paradas de carro · ${tot} pacotes · saída ${hhmm(DAY.t0)} · volta ~${hhmm(ENDT)}`, 10, 18);
+  doc.autoTable({ startY: 22, head: [['Parada','Ordem','Endereço','Hora','Monte','Carga','Feito']], body, theme:'grid', styles:{ fontSize:8, cellPadding:1.5, valign:'top' }, headStyles:{ fillColor:[255,90,31] },
+    columnStyles:{ 0:{ halign:'center', cellWidth:13 }, 1:{ halign:'center', cellWidth:14, fontStyle:'bold', fontSize:11 }, 3:{ halign:'center', cellWidth:12 }, 4:{ halign:'center', cellWidth:13 }, 5:{ cellWidth:26 }, 6:{ cellWidth:12 } }, margin:{ left:8, right:8 } });
+  let y = doc.lastAutoTable.finalY + 8; if (y > 270) { doc.addPage(); y = 15; }
+  doc.setFontSize(11); doc.text('Ordem para carregar o carro', 10, y); doc.setFontSize(9);
+  [...P].reverse().forEach((p, i) => doc.text(`${i+1}. Monte ${p.L} (paradas ${p.from}-${p.to}) -> ${(SPOT.find(x => x[0] === p.spot) || [])[1] || ''}`, 12, y + 6 + i * 5));
+  return new File([doc.output('blob')], `rota-${today()}.pdf`, { type:'application/pdf' });
+}
+async function printRoute(){
   if (!currentPlan() || !PLAN.length) { toast('Monte a rota primeiro'); return say('<p>Para gerar o PDF, primeiro mande a planilha e toque em <b>Montar rota</b>.</p>'); }
-  const P = piles(); let k = 0;
-  const rows = PLAN.flatMap(c => { const pl = pileOf(c, P); return c.addrs.flatMap(a => a.pk.map(p => { k++; const cg = CARGO.find(x => x[0] === p.cargo); const sp = (SPOT.find(x => x[0] === p.spot) || [])[1] || ''; const adv = advice(p, c);
-    return `<tr><td class="c">${c.n}</td><td class="c"><b>${esc(ordemTxt(p))}</b></td><td>${esc(p.street)}, ${esc(p.num)}${p.compl ? ' · ' + esc(p.compl) : ''}<br><small>${esc(p.bairro)} · ${esc(p.id)}${a.walk >= 15 ? ' · a pé ' + Math.round(a.walk/10)*10 + ' m' : ''}${a.win.length ? ' · horário ' + a.win.map(w => hhmm(w[0]) + '–' + hhmm(w[1])).join('/') : ''}</small></td><td class="c">${hhmm(a.eta)}</td><td class="c">${pl ? pl.L : ''}</td><td>${cg ? cg[1].replace(/\[\[i:[a-z]+\]\]\s*/,'') : ''}${(cg || p.spotManual) && sp ? '<br><small>' + esc(sp) + '</small>' : (adv ? '<br><small>' + adv.fase + '</small>' : '')}</td><td class="c">☐</td></tr>`; })); }).join('');
-  const d = new Date(), tot = PLAN.reduce((a,c) => a + c.addrs.reduce((x,y) => x + y.pk.length, 0), 0);
-  let box = $('#print'); if (!box) { box = document.createElement('section'); box.id = 'print'; document.body.appendChild(box); }
-  box.innerHTML = `<h1>Rota do dia · ${d.toLocaleDateString('pt-BR')}</h1><p>${PLAN.length} paradas de carro · ${tot} pacotes · saída ${hhmm(DAY.t0)} · volta ~${hhmm(ENDT)}</p>
-  <table><thead><tr><th>Parada</th><th>Ordem</th><th>Endereço</th><th>Hora</th><th>Monte</th><th>Carga</th><th>OK</th></tr></thead><tbody>${rows}</tbody></table>
-  <h2>Ordem para carregar o carro</h2><ol>${[...P].reverse().map(p => `<li>Monte ${p.L} (paradas ${p.from}–${p.to}) → ${esc((SPOT.find(x => x[0] === p.spot) || [])[1] || '')}</li>`).join('')}</ol>`;
-  setTimeout(() => window.print(), 100);
+  let f; try { f = buildPdf(); } catch (e) { return say(`<p>Não consegui gerar o PDF (${esc(e.message)}).</p>`); }
+  LASTPDF = f;
+  try { if (navigator.canShare && navigator.canShare({ files:[f] })) { await navigator.share({ files:[f], title:'Rota do dia' }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+  const url = URL.createObjectURL(f);
+  say(`<p>[[i:copy]] PDF da rota pronto (${PLAN.length} paradas).</p><p><a class="btn sig" href="${url}" target="_blank" rel="noopener" download="${f.name}">Abrir PDF</a></p>`, 'bot', [['pdfshare','Compartilhar / imprimir','sig']]);
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-print]')) printRoute(); });
 function shareLink(){ const cfg = btoa(unescape(encodeURIComponent(JSON.stringify({ u: S.gUrl, t: S.gTok, v: 1 })))); return location.origin + location.pathname + '#cfg=' + cfg; }
