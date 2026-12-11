@@ -2,7 +2,7 @@
    Tudo roda no celular. Dados ficam no aparelho e, se configurado, na sua planilha Google. */
 'use strict';
 (() => {
-const VERSION = '1.8.2';
+const VERSION = '1.8.3';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
@@ -757,6 +757,7 @@ async function shareRoute(){
   navigator.clipboard.writeText(txt + ' ' + url).then(() => toast('Link copiado — mande pelo WhatsApp'), () => prompt && toast('Não consegui copiar'));
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-share]')) shareRoute(); });
+if (!S.viewer && DAY && DAY.pkgs && DAY.pkgs.length) pushDay();
 if (S.viewer) {
   document.body.classList.add('viewer');
   if (!CHAT.some(m => /Você está vendo a rota/.test(m.html))) say('<p>[[i:map]] Você está vendo a rota do Kevin. Ela atualiza sozinha a cada 30 segundos — abra a aba <b>Rota</b>.</p>');
