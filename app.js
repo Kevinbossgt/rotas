@@ -2,7 +2,7 @@
    Tudo roda no celular. Dados ficam no aparelho e, se configurado, na sua planilha Google. */
 'use strict';
 (() => {
-const VERSION = '1.8.1';
+const VERSION = '1.8.2';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
@@ -528,7 +528,6 @@ function renderRota(){
   const pts = PLAN.filter(c => c.addrs.some(a => a.pk.some(p => p.status === 'pend'))).map(c => `${c.park.plat ?? c.park.lat},${c.park.plng ?? c.park.lng}`);
   let gl = ''; for (let i = 0; i < pts.length; i += 4) { const ch = pts.slice(i, i + 4), d = ch.pop(); gl += `<a class="btn ghost" href="https://www.google.com/maps/dir/?api=1&destination=${d}${ch.length ? '&waypoints=' + encodeURIComponent(ch.join('|')) : ''}&travelmode=driving" target="_blank" rel="noopener">Maps ${i+1}–${Math.min(i+4, pts.length)}</a>`; }
   $('#gm').innerHTML = gl;
-  if (!$('#printBtn')) $('.tools').insertAdjacentHTML('beforeend', '<button class="btn" id="printBtn" data-print="1">[[i:copy]] Imprimir / PDF</button>');
   if (!S.viewer && S.gUrl && !$('#shareBtn')) $('.tools').insertAdjacentHTML('beforeend', '<button class="btn" id="shareBtn" data-share="1">[[i:users]] Compartilhar rota</button>');
 }
 const groupBy = (arr, f) => { const m = new Map(); arr.forEach(x => { const k = f(x); (m.get(k) || m.set(k, []).get(k)).push(x); }); return [...m.values()]; };

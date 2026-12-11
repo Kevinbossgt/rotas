@@ -37,6 +37,7 @@
   <section class="view" id="v-rota">
     <div class="kpis" id="kpis"></div>
     <div class="tools">
+      <button class="btn sig" id="printBtn" data-print="1"><svg class="i"><use href="#i-copy"/></svg> Imprimir / PDF</button>
       <button class="btn" id="reopt"><svg class="i"><use href="#i-refresh"/></svg> Reotimizar daqui</button>
       <div class="seg" id="walkSeg"></div>
     </div>
@@ -92,7 +93,7 @@
     <div class="card">
       <h2>Compartilhar a rota</h2>
       <p class="mut">Manda um link para outra pessoa (ex.: sua mãe) ver a rota do dia no celular dela. Ela só vê — não muda nada. Atualiza sozinha enquanto você entrega.</p>
-      <div class="row"><button class="btn sig" data-share="1">Enviar link da rota</button></div>
+      <div class="row"><button class="btn sig" data-share="1">Enviar link da rota</button><button class="btn ghost" data-print="1">Imprimir / PDF da rota</button></div>
     </div>
     <div class="card">
       <h2>Backup</h2>
