@@ -7,12 +7,13 @@ const SENHA = 'troque-esta-senha';
 const ABAS = {
   Enderecos: ['chave','rua','numero','complemento','tipo','bairro','cep','cidade','lat','lng','lat_entrega','lng_entrega','lado','observacao','entregas','ultima'],
   Entregas: ['data','hora','plataforma','codigo','ordem','endereco','bairro','status','motivo','lat','lng'],
-  Geocache: ['chave','consulta','lat','lng','data']
+  Geocache: ['chave','consulta','lat','lng','data'],
+  RotaHoje: []
 };
 function aba_(nome){
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   let sh = ss.getSheetByName(nome);
-  if (!sh) { sh = ss.insertSheet(nome); sh.appendRow(ABAS[nome]); sh.setFrozenRows(1); }
+  if (!sh) { sh = ss.insertSheet(nome); if (ABAS[nome].length) { sh.appendRow(ABAS[nome]); sh.setFrozenRows(1); } }
   return sh;
 }
 function out_(o){ return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
@@ -28,6 +29,8 @@ function doPost(e){
       case 'learn': return out_({ ok:true, n: upsert_(d) });
       case 'log': { const sh = aba_('Entregas'); const rows = d.map(r => ABAS.Entregas.map(c => r[c] ?? '')); if (rows.length) sh.getRange(sh.getLastRow()+1, 1, rows.length, rows[0].length).setValues(rows); return out_({ ok:true }); }
       case 'geocode': return out_({ ok:true, data: geocode_(d) });
+      case 'putDay': { const sh = aba_('RotaHoje'); const txt = JSON.stringify(d); const parts = []; for (let i = 0; i < txt.length; i += 45000) parts.push([txt.slice(i, i + 45000)]); sh.clear(); sh.getRange(1, 1, parts.length, 1).setValues(parts); sh.getRange(1, 2).setValue(new Date()); return out_({ ok:true }); }
+      case 'getDay': { const sh = aba_('RotaHoje'); const n = sh.getLastRow(); if (!n) return out_({ ok:true, data:null }); const txt = sh.getRange(1, 1, n, 1).getValues().map(r => r[0]).join(''); return out_({ ok:true, data: txt ? JSON.parse(txt) : null }); }
       case 'pull': { const v = aba_('Enderecos').getDataRange().getValues(); const h = v.shift(); return out_({ ok:true, data: v.map(r => Object.fromEntries(h.map((c,i) => [c, r[i]]))) }); }
     }
     return out_({ ok:false, error:'ação desconhecida' });

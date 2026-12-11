@@ -2,7 +2,7 @@
    Tudo roda no celular. Dados ficam no aparelho e, se configurado, na sua planilha Google. */
 'use strict';
 (() => {
-const VERSION = '1.7.0';
+const VERSION = '1.8.0';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
@@ -20,7 +20,9 @@ let LEARN = load('learn', {});          // key -> {lat,lng,dlat,dlng,note,n,last
 let LOG = load('log', []);              // entregas
 let CHAT = load('chat', []);
 let QUEUE = load('queue', []);          // envios pendentes p/ Sheets
-const saveAll = () => { save('settings', S); save('day', DAY); save('learn', LEARN); save('log', LOG.slice(-5000)); save('chat', CHAT.slice(-120)); save('queue', QUEUE); };
+let pushT = null;
+function pushDay(){ if (!S.gUrl || S.viewer || !DAY) return; clearTimeout(pushT); pushT = setTimeout(() => { gas('putDay', { DAY, home: S.home, at: Date.now() }).catch(() => {}); }, 2500); }
+const saveAll = () => { pushDay(); save('settings', S); save('day', DAY); save('learn', LEARN); save('log', LOG.slice(-5000)); save('chat', CHAT.slice(-120)); save('queue', QUEUE); };
 
 /* ---------- plataformas, mercadorias ---------- */
 const PLAT = { shopee:['Shopee','#ee4d2d'], amazon:['Amazon','#232f3e'], ml:['Mercado Livre','#2d3277'], shein:['Shein','#111'], outra:['Outra','#6b7280'] };
@@ -526,6 +528,7 @@ function renderRota(){
   const pts = PLAN.filter(c => c.addrs.some(a => a.pk.some(p => p.status === 'pend'))).map(c => `${c.park.plat ?? c.park.lat},${c.park.plng ?? c.park.lng}`);
   let gl = ''; for (let i = 0; i < pts.length; i += 4) { const ch = pts.slice(i, i + 4), d = ch.pop(); gl += `<a class="btn ghost" href="https://www.google.com/maps/dir/?api=1&destination=${d}${ch.length ? '&waypoints=' + encodeURIComponent(ch.join('|')) : ''}&travelmode=driving" target="_blank" rel="noopener">Maps ${i+1}–${Math.min(i+4, pts.length)}</a>`; }
   $('#gm').innerHTML = gl;
+  if (!S.viewer && S.gUrl && !$('#shareBtn')) $('.tools').insertAdjacentHTML('beforeend', '<button class="btn" id="shareBtn" data-share="1">[[i:users]] Compartilhar rota</button>');
 }
 const groupBy = (arr, f) => { const m = new Map(); arr.forEach(x => { const k = f(x); (m.get(k) || m.set(k, []).get(k)).push(x); }); return [...m.values()]; };
 const cssId = k => k.replace(/[^a-z0-9]/gi, '_');
@@ -725,10 +728,28 @@ function iconize(root){
 new MutationObserver(ms => { for (const m of ms) { if (m.type === 'characterData') { if (ICRE.test(m.target.nodeValue) && m.target.parentNode) iconize(m.target.parentNode); } else m.addedNodes.forEach(n => { if (n.nodeType === 1) iconize(n); else if (n.nodeType === 3 && ICRE.test(n.nodeValue) && n.parentNode) iconize(n.parentNode); }); } }).observe(document.body, { childList:true, subtree:true, characterData:true });
 
 /* ---------- início ---------- */
-if (location.hash.startsWith('#cfg=')) { try { const c = JSON.parse(decodeURIComponent(escape(atob(location.hash.slice(5))))); if (c.u) S.gUrl = c.u; if (c.t) S.gTok = c.t; saveAll(); toast('[[i:cloud]] Memória Google ligada neste celular', 4000); } catch {} history.replaceState(null, '', location.pathname); }
+if (location.hash.startsWith('#cfg=')) { try { const c = JSON.parse(decodeURIComponent(escape(atob(location.hash.slice(5))))); if (c.u) S.gUrl = c.u; if (c.t) S.gTok = c.t; S.viewer = !!c.v; save('settings', S); toast(S.viewer ? '[[i:map]] Rota do Kevin ligada neste celular' : '[[i:cloud]] Memória Google ligada neste celular', 4000); } catch {} history.replaceState(null, '', location.pathname); }
 if (DAY && DAY.date !== today() && DAY.pkgs.some(p => p.status === 'pend')) say(`<p>Bom dia! Ficaram ${DAY.pkgs.filter(p => p.status === 'pend').length} pacotes de ${esc(DAY.date)} sem baixa. Quer continuar com eles ou começar do zero?</p>`, 'bot', [['open:rota','Continuar','sig'], ['newday','Começar dia novo','ghost']]);
 if (!CHAT.length) say(`<p>Olá, Kevin! Eu monto sua rota.</p><p>[[i:clip]] Mande as planilhas do dia (Shopee, Amazon, Mercado Livre, Shein…) ou cole os endereços aqui.</p>${S.home ? '' : '<p>[[i:home]] Primeiro, escreva <b>casa</b> quando estiver em casa, para eu salvar o início e o fim da rota.</p>'}`);
 drawChat(); render(); flush();
+async function pullDay(){
+  if (!S.viewer || !S.gUrl) return;
+  try { const r = await gas('getDay', {}); if (r && r.ok && r.data && r.data.DAY) { DAY = r.data.DAY; if (r.data.home) S.home = r.data.home; save('day', DAY); $('#sub').textContent = 'rota do Kevin · ' + new Date(r.data.at).toLocaleTimeString('pt-BR', { hour:'2-digit', minute:'2-digit' }); render(); } } catch {}
+}
+function shareLink(){ const cfg = btoa(unescape(encodeURIComponent(JSON.stringify({ u: S.gUrl, t: S.gTok, v: 1 })))); return location.origin + location.pathname + '#cfg=' + cfg; }
+async function shareRoute(){
+  if (!S.gUrl) return toast('Ligue a memória Google em Ajustes primeiro');
+  pushDay(); const url = shareLink(), txt = 'Rota do dia do Kevin (só para ver). Abra no Chrome:';
+  try { if (navigator.share) { await navigator.share({ title: 'Rota do Kevin', text: txt, url }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+  navigator.clipboard.writeText(txt + ' ' + url).then(() => toast('Link copiado — mande pelo WhatsApp'), () => prompt && toast('Não consegui copiar'));
+}
+document.addEventListener('click', e => { if (e.target.closest('[data-share]')) shareRoute(); });
+if (S.viewer) {
+  document.body.classList.add('viewer');
+  if (!CHAT.some(m => /Você está vendo a rota/.test(m.html))) say('<p>[[i:map]] Você está vendo a rota do Kevin. Ela atualiza sozinha a cada 30 segundos — abra a aba <b>Rota</b>.</p>');
+  pullDay(); setInterval(pullDay, 30000); document.addEventListener('visibilitychange', () => { if (!document.hidden) pullDay(); });
+  go('rota');
+}
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').then(r => { r.addEventListener('updatefound', () => { const w = r.installing; w && w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) toast('Nova versão instalada — reabra o app', 5000); }); }); });
 window.__rb = { build, currentPlan, get PLAN(){ return PLAN; }, get DAY(){ return DAY; }, S, findPkg, onFiles, onText };
 })();
