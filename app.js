@@ -2,7 +2,7 @@
    Tudo roda no celular. Dados ficam no aparelho e, se configurado, na sua planilha Google. */
 'use strict';
 (() => {
-const VERSION = '1.8.0';
+const VERSION = '1.8.1';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
@@ -528,6 +528,7 @@ function renderRota(){
   const pts = PLAN.filter(c => c.addrs.some(a => a.pk.some(p => p.status === 'pend'))).map(c => `${c.park.plat ?? c.park.lat},${c.park.plng ?? c.park.lng}`);
   let gl = ''; for (let i = 0; i < pts.length; i += 4) { const ch = pts.slice(i, i + 4), d = ch.pop(); gl += `<a class="btn ghost" href="https://www.google.com/maps/dir/?api=1&destination=${d}${ch.length ? '&waypoints=' + encodeURIComponent(ch.join('|')) : ''}&travelmode=driving" target="_blank" rel="noopener">Maps ${i+1}–${Math.min(i+4, pts.length)}</a>`; }
   $('#gm').innerHTML = gl;
+  if (!$('#printBtn')) $('.tools').insertAdjacentHTML('beforeend', '<button class="btn" id="printBtn" data-print="1">[[i:copy]] Imprimir / PDF</button>');
   if (!S.viewer && S.gUrl && !$('#shareBtn')) $('.tools').insertAdjacentHTML('beforeend', '<button class="btn" id="shareBtn" data-share="1">[[i:users]] Compartilhar rota</button>');
 }
 const groupBy = (arr, f) => { const m = new Map(); arr.forEach(x => { const k = f(x); (m.get(k) || m.set(k, []).get(k)).push(x); }); return [...m.values()]; };
@@ -736,6 +737,19 @@ async function pullDay(){
   if (!S.viewer || !S.gUrl) return;
   try { const r = await gas('getDay', {}); if (r && r.ok && r.data && r.data.DAY) { DAY = r.data.DAY; if (r.data.home) S.home = r.data.home; save('day', DAY); $('#sub').textContent = 'rota do Kevin · ' + new Date(r.data.at).toLocaleTimeString('pt-BR', { hour:'2-digit', minute:'2-digit' }); render(); } } catch {}
 }
+function printRoute(){
+  if (!currentPlan() || !PLAN.length) return toast('Monte a rota primeiro');
+  const P = piles(); let k = 0;
+  const rows = PLAN.flatMap(c => { const pl = pileOf(c, P); return c.addrs.flatMap(a => a.pk.map(p => { k++; const cg = CARGO.find(x => x[0] === p.cargo); const sp = (SPOT.find(x => x[0] === p.spot) || [])[1] || ''; const adv = advice(p, c);
+    return `<tr><td class="c">${c.n}</td><td class="c"><b>${esc(ordemTxt(p))}</b></td><td>${esc(p.street)}, ${esc(p.num)}${p.compl ? ' · ' + esc(p.compl) : ''}<br><small>${esc(p.bairro)} · ${esc(p.id)}${a.walk >= 15 ? ' · a pé ' + Math.round(a.walk/10)*10 + ' m' : ''}${a.win.length ? ' · horário ' + a.win.map(w => hhmm(w[0]) + '–' + hhmm(w[1])).join('/') : ''}</small></td><td class="c">${hhmm(a.eta)}</td><td class="c">${pl ? pl.L : ''}</td><td>${cg ? cg[1].replace(/\[\[i:[a-z]+\]\]\s*/,'') : ''}${(cg || p.spotManual) && sp ? '<br><small>' + esc(sp) + '</small>' : (adv ? '<br><small>' + adv.fase + '</small>' : '')}</td><td class="c">☐</td></tr>`; })); }).join('');
+  const d = new Date(), tot = PLAN.reduce((a,c) => a + c.addrs.reduce((x,y) => x + y.pk.length, 0), 0);
+  let box = $('#print'); if (!box) { box = document.createElement('section'); box.id = 'print'; document.body.appendChild(box); }
+  box.innerHTML = `<h1>Rota do dia · ${d.toLocaleDateString('pt-BR')}</h1><p>${PLAN.length} paradas de carro · ${tot} pacotes · saída ${hhmm(DAY.t0)} · volta ~${hhmm(ENDT)}</p>
+  <table><thead><tr><th>Parada</th><th>Ordem</th><th>Endereço</th><th>Hora</th><th>Monte</th><th>Carga</th><th>OK</th></tr></thead><tbody>${rows}</tbody></table>
+  <h2>Ordem para carregar o carro</h2><ol>${[...P].reverse().map(p => `<li>Monte ${p.L} (paradas ${p.from}–${p.to}) → ${esc((SPOT.find(x => x[0] === p.spot) || [])[1] || '')}</li>`).join('')}</ol>`;
+  setTimeout(() => window.print(), 100);
+}
+document.addEventListener('click', e => { if (e.target.closest('[data-print]')) printRoute(); });
 function shareLink(){ const cfg = btoa(unescape(encodeURIComponent(JSON.stringify({ u: S.gUrl, t: S.gTok, v: 1 })))); return location.origin + location.pathname + '#cfg=' + cfg; }
 async function shareRoute(){
   if (!S.gUrl) return toast('Ligue a memória Google em Ajustes primeiro');

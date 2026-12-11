@@ -142,3 +142,12 @@ h3.sub{font-size:13px;color:var(--mut);text-transform:uppercase;letter-spacing:.
 .pile .big{font-size:64px;letter-spacing:-.03em}.pile-r{display:flex;gap:16px;font-size:30px}.pile-r small{font-size:10px}.junto .sub2{display:block;margin-top:8px}
 .advice{display:flex;gap:10px;align-items:flex-start;margin:10px 0;padding:12px 14px;border-radius:14px;font-size:15px;line-height:1.4;background:var(--card)}.advice .i{width:24px;height:24px;margin-top:2px}.advice.fase-a{border-left:5px solid #16a34a}.advice.fase-b{border-left:5px solid #d97706}.advice.fase-c{border-left:5px solid #e5484d}
 .viewer .composer,.viewer #reopt,.viewer #walkSeg,.viewer [data-ok],.viewer [data-fail],.viewer [data-more],.viewer [data-undo],.viewer [data-share],.viewer [data-delf]{display:none!important}
+#print{display:none}
+@media print{
+  body{background:#fff;color:#000;font:11px/1.3 Arial,sans-serif}
+  body>*:not(#print){display:none!important}
+  #print{display:block}#print h1{font-size:18px;margin:0 0 4px}#print h2{font-size:14px;margin:14px 0 4px}
+  #print table{width:100%;border-collapse:collapse;font-size:10.5px}#print th,#print td{border:1px solid #999;padding:3px 4px;vertical-align:top;text-align:left}
+  #print th{background:#eee}#print td.c{text-align:center;white-space:nowrap}#print small{color:#444}#print tr{break-inside:avoid}
+  @page{size:A4;margin:10mm}
+}
