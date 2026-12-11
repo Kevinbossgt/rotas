@@ -2,7 +2,7 @@
    Tudo roda no celular. Dados ficam no aparelho e, se configurado, na sua planilha Google. */
 'use strict';
 (() => {
-const VERSION = '1.9.1';
+const VERSION = '1.9.2';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
@@ -421,7 +421,7 @@ async function onText(t){
   if (/^(semana|resumo)/.test(c)) { go('semana'); return say('<p>Abri o resumo da semana.</p>'); }
   if (/^(carga|carregar)/.test(c)) { go('carga'); return; }
   const cfgM = t.match(/#cfg=([A-Za-z0-9+\/=]+)/);
-  if (cfgM) { try { const cc = JSON.parse(decodeURIComponent(escape(atob(cfgM[1])))); if (cc.u) S.gUrl = cc.u; if (cc.t) S.gTok = cc.t; S.viewer = !!cc.v; save('settings', S); syncPill(); pushDay(); return say(cc.v ? '<p>[[i:map]] Pronto! Este celular agora mostra a rota do Kevin. Feche e abra o app.</p>' : '<p>[[i:cloud]] Memória Google ligada neste app! Agora o Compartilhar funciona.</p>'); } catch { return say('<p>Esse link de configuração está incompleto. Copie ele inteiro.</p>'); } }
+  if (cfgM) { try { const cc = JSON.parse(decodeURIComponent(escape(atob(cfgM[1])))); if (cc.u) S.gUrl = cc.u; if (cc.t) S.gTok = cc.t; S.viewer = !!cc.v; save('settings', S); syncPill(); pushDay(); quick(); return say(cc.v ? '<p>[[i:map]] Pronto! Este celular agora mostra a rota do Kevin. Feche e abra o app.</p>' : '<p>[[i:cloud]] Memória Google ligada neste app! Agora o Compartilhar funciona.</p>'); } catch { return say('<p>Esse link de configuração está incompleto. Copie ele inteiro.</p>'); } }
   if (/^(pdf|imprimir|impress)/.test(c)) return printRoute();
   if (/^(compartilhar|mae|mãe|enviar link)/.test(c)) return shareRoute();
   if (/^(excluir|apagar|deletar|remover)/.test(c)) return listFiles();
@@ -432,9 +432,16 @@ async function onText(t){
     return say(`<p>Adicionei <b>${pk.length}</b> endereço(s)${sem ? `, ${sem} sem localização` : ''}. Total: ${DAY.pkgs.length} pacotes.</p>`, 'bot', [['build','[[i:map]] Montar rota','sig']]); }
   say('<p>Não entendi. Mande a planilha pelo [[i:clip]], cole endereços (um por linha) ou escreva <b>ajuda</b>.</p>');
 }
-function quick(){ const q = $('#quick'); if (!q) return; q.innerHTML = [['build','[[i:map]] Montar rota'],['pdf','[[i:copy]] PDF / Imprimir'],['share','[[i:users]] Compartilhar'],['carga','[[i:scan]] Escanear'],['del','[[i:trash]] Excluir planilha']].map(([k,l]) => `<button type="button" class="qk" data-q="${k}">${l}</button>`).join(''); }
+function quick(){ const q = $('#quick'); if (!q) return; q.innerHTML = (S.gUrl ? '' : '<button type="button" class="qk warn" data-q="cfg">[[i:cloud]] Ligar Google (colar link)</button>') + [['build','[[i:map]] Montar rota'],['pdf','[[i:copy]] PDF / Imprimir'],['share','[[i:users]] Compartilhar'],['carga','[[i:scan]] Escanear'],['del','[[i:trash]] Excluir planilha']].map(([k,l]) => `<button type="button" class="qk" data-q="${k}">${l}</button>`).join(''); }
 document.addEventListener('click', e => { const b = e.target.closest('[data-q]'); if (!b) return; const k = b.dataset.q;
+  if (k === 'cfg') return pasteCfg();
   if (k === 'build') return doBuild(); if (k === 'pdf') { say('<p>[[i:copy]] PDF / Imprimir</p>', 'me'); return printRoute(); } if (k === 'share') return shareRoute(); if (k === 'carga') return go('carga'); if (k === 'del') return listFiles(); });
+async function pasteCfg(){
+  let t = '';
+  try { t = await navigator.clipboard.readText(); } catch {}
+  if (!/#cfg=/.test(t)) return say('<p>[[i:cloud]] Copie o link grande que o Claude te mandou (o que tem <b>#cfg=</b>) e toque de novo em <b>Ligar Google</b>. Ou cole o link aqui na caixa de mensagem e envie.</p>');
+  onText(t);
+}
 function help(){ say(`<p><b>Como usar</b></p><p>[[i:clip]] Mande as planilhas do dia (Shopee, Amazon, Mercado Livre, Shein…). Pode mandar várias.</p><p>[[i:note]] Ou cole endereços, um por linha.</p><p>[[i:map]] <b>rota</b> monta o circuito saindo de casa.</p><p>[[i:box]] <b>carga</b> abre o leitor de etiquetas.</p><p>[[i:home]] <b>casa</b> salva sua casa pelo GPS (ou "casa Rua X, 10").</p><p>[[i:chart]] <b>semana</b> mostra o resumo para a nota fiscal.</p>`); }
 async function doBuild(){
   if (!DAY || !DAY.pkgs.length) return say('<p>Ainda não tenho pacotes de hoje. Mande a planilha pelo [[i:clip]].</p>');
@@ -663,7 +670,7 @@ function renderAj(){
 let VIEW = 'chat';
 function go(v){ VIEW = v; document.querySelectorAll('.view').forEach(x => x.classList.toggle('on', x.id === 'v-' + v)); document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === v)); render(); window.scrollTo(0, 0); }
 function render(){
-  $('#sub').textContent = DAY && DAY.pkgs.length ? `${DAY.pkgs.filter(p => p.status !== 'pend').length}/${DAY.pkgs.length} pacotes hoje` : 'sua rota do dia';
+  if (!DAY || !DAY.pkgs.length) $('#sub').textContent = `v${VERSION} · Google ${S.gUrl ? 'ligado' : 'desligado'}`; else $('#sub').textContent = DAY && DAY.pkgs.length ? `${DAY.pkgs.filter(p => p.status !== 'pend').length}/${DAY.pkgs.length} pacotes hoje` : 'sua rota do dia';
   if (VIEW === 'rota') renderRota(); if (VIEW === 'carga') { currentPlan(); renderMala(); } if (VIEW === 'semana') renderSemana(); if (VIEW === 'aj') renderAj(); syncPill();
 }
 
@@ -680,7 +687,7 @@ $('#msgs').addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if (!b) return; const a = b.dataset.act;
   if (a === 'build') return doBuild();
   if (a === 'pdf') return printRoute();
-  if (a === 'pdfshare') { const f = LASTPDF; if (f && navigator.share) { try { await navigator.share({ files:[f], title:'Rota do dia' }); } catch {} } else toast('Toque em Abrir PDF'); return; }
+  if (a === 'pdfshare') { const f = LASTPDF; if (!f) return printRoute(); try { await navigator.share({ files:[f], title:'Rota do dia' }); } catch (e) { if (!e || e.name !== 'AbortError') { const u = URL.createObjectURL(f); window.open(u, '_blank') || (location.href = u); } } return; }
   if (a === 'newday') return newDay();
   if (a.startsWith('use:')) { DAY.mode = a.slice(4); saveAll(); CHAT.splice(-1); return doBuild(); }
   if (a.startsWith('del:')) return askDelete(a.slice(4));
@@ -767,12 +774,12 @@ async function printRoute(){
   LASTPDF = f;
   try { if (navigator.canShare && navigator.canShare({ files:[f] })) { await navigator.share({ files:[f], title:'Rota do dia' }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
   const url = URL.createObjectURL(f);
-  say(`<p>[[i:copy]] PDF da rota pronto (${PLAN.length} paradas).</p><p><a class="btn sig" href="${url}" target="_blank" rel="noopener" download="${f.name}">Abrir PDF</a></p>`, 'bot', [['pdfshare','Compartilhar / imprimir','sig']]);
+  say(`<p>[[i:copy]] PDF da rota pronto: <b>${f.name}</b> (${PLAN.length} paradas).</p><p>Toque no botão laranja para <b>enviar pelo WhatsApp, salvar em Arquivos ou imprimir</b>.</p><p class="meta">Se não abrir, use: <a href="${url}" target="_blank" rel="noopener" download="${f.name}">baixar arquivo</a></p>`, 'bot', [['pdfshare','[[i:send]] Enviar / imprimir PDF','sig']]);
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-print]')) printRoute(); });
 function shareLink(){ const cfg = btoa(unescape(encodeURIComponent(JSON.stringify({ u: S.gUrl, t: S.gTok, v: 1 })))); return location.origin + location.pathname + '#cfg=' + cfg; }
 async function shareRoute(){
-  if (!S.gUrl) return toast('Ligue a memória Google em Ajustes primeiro');
+  if (!S.gUrl) { say('<p>[[i:users]] Vou gerar o <b>PDF da rota</b> para você mandar para sua mãe pelo WhatsApp.</p>'); return printRoute(); }
   pushDay(); const url = shareLink(), txt = 'Rota do dia do Kevin (só para ver). Abra no Chrome:';
   try { if (navigator.share) { await navigator.share({ title: 'Rota do Kevin', text: txt, url }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
   navigator.clipboard.writeText(txt + ' ' + url).then(() => toast('Link copiado — mande pelo WhatsApp'), () => prompt && toast('Não consegui copiar'));
