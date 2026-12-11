@@ -139,3 +139,4 @@ h3.sub{font-size:13px;color:var(--mut);text-transform:uppercase;letter-spacing:.
 .tag.okt{background:var(--oks);color:var(--ok)}
 .load{list-style:none;padding:0;margin:0;counter-reset:l}.load li{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
 .cmp{width:100%;font-size:13px;margin:6px 0}.cmp td,.cmp th{padding:6px 4px}.cmp tr.on td{font-weight:700;color:var(--acc)}
+.pile .big{font-size:64px;letter-spacing:-.03em}.pile-r{display:flex;gap:16px;font-size:30px}.pile-r small{font-size:10px}.junto .sub2{display:block;margin-top:8px}

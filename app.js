@@ -2,7 +2,7 @@
    Tudo roda no celular. Dados ficam no aparelho e, se configurado, na sua planilha Google. */
 'use strict';
 (() => {
-const VERSION = '1.6.0';
+const VERSION = '1.6.1';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
@@ -532,7 +532,7 @@ function findPkg(q){
   const v = String(q||'').trim(); if (!v || !DAY) return [];
   const u = v.toUpperCase();
   let r = DAY.pkgs.filter(p => p.id && u.includes(p.id.toUpperCase()));
-  if (!r.length && /^\d{1,4}$/.test(v)) { r = DAY.pkgs.filter(p => p.seq === v); if (!r.length && PLAN) { const c = PLAN.find(c => String(c.n) === v); if (c) r = c.addrs.flatMap(a => a.pk); } }
+  if (!r.length && /^\d{1,4}$/.test(v)) r = DAY.pkgs.filter(p => String(p.seq) === v);
   if (!r.length && u.length >= 4) r = DAY.pkgs.filter(p => p.id.toUpperCase().includes(u));
   return r;
 }
@@ -552,6 +552,8 @@ function piles(){
 }
 const pileOf = (c, P) => c ? (P || piles()).find(p => p.stops.some(x => x.n === c.n)) : null;
 function suggestSpot(c){ const p = pileOf(c); return p ? p.spot : 'meio'; }
+const ordemTxt = p => p.seq ? String(p.seq) : (typeof MAIS_PLUS === 'object' && MAIS_PLUS[p.id]) || '—';
+const MAIS_PLUS = {};
 function showHit(list, raw){
   const box = $('#hit');
   if (!list.length) { if (navigator.vibrate) navigator.vibrate([80,60,80]); box.innerHTML = `<div class="hitbox bad"><div class="meta">FORA DA ROTA</div><p><b>Este pacote não está na rota de hoje.</b></p><p class="tn">${esc(raw || '')}</p><p class="mut">Deixe separado e confira com a plataforma.</p></div>`; return; }
@@ -559,12 +561,13 @@ function showHit(list, raw){
   const first = !p.scanned; p.scanned = p.scanned || Date.now(); if (!p.spot) p.spot = pl ? pl.spot : 'meio';
   const same = DAY.pkgs.filter(x => x.key === p.key), cli = same.filter(x => fold(x.compl) === fold(p.compl));
   const falta = same.filter(x => !x.scanned);
+  const row = x => `<div class="pk">${x.scanned ? '[[i:check]]' : '[[i:clock]]'} <span class="ordem">${esc(ordemTxt(x))}</span> <span class="meta">${esc(x.compl || '—')}</span> <span class="tn">${esc(x.id.slice(-6))}</span></div>`;
   if (navigator.vibrate) navigator.vibrate(first ? 60 : [30,40,30]);
   box.innerHTML = `<div class="hitbox" style="border-color:${pl ? pl.col : 'var(--acc)'}">
-  <div class="pile" style="background:${pl ? pl.col : 'var(--acc)'}"><div><small>MONTE</small>${pl ? pl.L : '—'}</div><div class="pile-r"><small>PARADA</small>${c ? c.n : '—'}</div></div>
+  <div class="pile" style="background:${pl ? pl.col : 'var(--acc)'}"><div><small>ORDEM</small><span class="big">${esc(ordemTxt(p))}</span></div><div class="pile-r"><div><small>MONTE</small>${pl ? pl.L : '—'}</div><div><small>PARADA</small>${c ? c.n : '—'}</div></div></div>
   ${first ? '' : '<p class="tag warn">[[i:alert]] Já escaneado antes</p>'}
-  <p><b>${esc(p.street)}, ${esc(p.num)}</b> ${esc(p.compl)}<br><span class="meta">${esc(p.bairro)} · <span class="plat" style="background:${PLAT[p.plat][1]}">${PLAT[p.plat][0]}</span> ${p.seq ? 'Ordem ' + esc(p.seq) : ''}</span></p>
-  ${same.length > 1 ? `<div class="junto"><b>[[i:users]] Junte com ${same.length - 1} pacote${same.length > 2 ? 's' : ''} ${cli.length === same.length ? 'do mesmo cliente' : 'do mesmo endereço'}</b>${same.filter(x => x !== p).map(x => `<div class="pk">${x.scanned ? '[[i:check]]' : '[[i:clock]]'} ${x.seq ? `<span class="ordem">${esc(x.seq)}</span>` : ''} <span class="meta">${esc(x.compl)}</span> <span class="tn">${esc(x.id)}</span></div>`).join('')}${falta.length ? `<p class="meta">Faltam escanear ${falta.length} deste endereço.</p>` : '<p class="meta">[[i:check]] Endereço completo. Prenda juntos com elástico.</p>'}</div>` : ''}
+  <p><b>${esc(p.street)}, ${esc(p.num)}</b> ${esc(p.compl)}<br><span class="meta">${esc(p.bairro)} · <span class="plat" style="background:${PLAT[p.plat][1]}">${PLAT[p.plat][0]}</span> <span class="tn">${esc(p.id)}</span></span></p>
+  ${same.length > 1 ? `<div class="junto">${cli.length > 1 ? `<b>[[i:users]] Mesmo cliente (${esc(p.compl || 'sem complemento')}): junte ${cli.length} pacotes</b>${cli.filter(x => x !== p).map(row).join('')}` : ''}${same.length > cli.length ? `<b class="sub2">[[i:building]] Mesmo prédio, outro cliente</b>${same.filter(x => !cli.includes(x)).map(row).join('')}` : ''}${falta.length ? `<p class="meta">Faltam escanear ${falta.length} deste endereço: Ordem ${falta.map(x => esc(ordemTxt(x))).join(', ')}.</p>` : '<p class="meta">[[i:check]] Endereço completo. Prenda juntos com elástico.</p>'}</div>` : ''}
   <div class="meta" style="margin-top:8px">Tipo da mercadoria</div><div class="chips">${CARGO.map(([k,l,col]) => `<button class="chip" data-cargo="${k}" aria-pressed="${p.cargo === k}"><span class="dot" style="background:${col}"></span>${esc(l)}</button>`).join('')}</div>
   <div class="meta" style="margin-top:8px">Lugar no carro (sugestão do monte ${pl ? pl.L : ''})</div><div class="chips">${SPOT.map(([k,l]) => `<button class="chip" data-spot="${k}" aria-pressed="${p.spot === k}">${esc(l)}</button>`).join('')}</div></div>`;
   saveAll(); renderMala();
@@ -578,7 +581,7 @@ function renderMala(){
   <h3 class="sub">Montes no chão</h3>
   ${P.map(p => { const pp = p.pk.filter(x => x.status === 'pend'), ok = pp.filter(x => x.scanned).length, miss = pp.filter(x => !x.scanned); const big = pp.filter(x => x.cargo);
     return `<details class="pilecard"><summary><span class="pl" style="background:${p.col}">${p.L}</span><div style="flex:1"><b>Paradas ${p.from}–${p.to}</b><br><span class="meta">${ok}/${pp.length} escaneados${big.length ? ` · ${big.length} marcados` : ''}</span></div>${miss.length ? `<span class="tag warn">faltam ${miss.length}</span>` : '<span class="tag okt">[[i:check]] ok</span>'}</summary>
-    ${pp.map(x => { const cg = CARGO.find(k => k[0] === x.cargo); return `<div class="mala-i">${x.scanned ? '[[i:check]]' : '[[i:clock]]'}<b>${stopOf(x).n}</b>${x.seq ? `<span class="ordem">${esc(x.seq)}</span>` : ''}<span class="meta">${esc(x.street)}, ${esc(x.num)}</span>${cg ? `<span class="dot" style="background:${cg[2]}"></span>` : ''}</div>`; }).join('')}</details>`; }).join('')}
+    ${pp.map(x => { const cg = CARGO.find(k => k[0] === x.cargo); return `<div class="mala-i">${x.scanned ? '[[i:check]]' : '[[i:clock]]'}<span class="ordem">${esc(ordemTxt(x))}</span><span class="meta">parada ${stopOf(x).n} · ${esc(x.street)}, ${esc(x.num)} ${esc(x.compl)}</span>${cg ? `<span class="dot" style="background:${cg[2]}"></span>` : ''}</div>`; }).join('')}</details>`; }).join('')}
   <h3 class="sub">Ordem para colocar no carro</h3>
   <ol class="load">${[...P].reverse().map(p => `<li><span class="pl" style="background:${p.col}">${p.L}</span><div><b>Monte ${p.L}</b> → ${esc(spotName(p.spot))}<br><span class="meta">paradas ${p.from}–${p.to} · ${p.pk.filter(x => x.status === 'pend').length} pacotes</span></div></li>`).join('')}</ol>
   <p class="mut">O último monte (as últimas paradas) entra primeiro, lá no fundo. O monte A fica por cima, à mão.</p>`;
