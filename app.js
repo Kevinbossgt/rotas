@@ -2,7 +2,7 @@
    Tudo roda no celular. Dados ficam no aparelho e, se configurado, na sua planilha Google. */
 'use strict';
 (() => {
-const VERSION = '1.6.1';
+const VERSION = '1.7.0';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
@@ -25,7 +25,7 @@ const saveAll = () => { save('settings', S); save('day', DAY); save('learn', LEA
 /* ---------- plataformas, mercadorias ---------- */
 const PLAT = { shopee:['Shopee','#ee4d2d'], amazon:['Amazon','#232f3e'], ml:['Mercado Livre','#2d3277'], shein:['Shein','#111'], outra:['Outra','#6b7280'] };
 const CARGO = [['grande','[[i:box]] Caixa grande','#e5484d'],['media','[[i:box]] Caixa média','#f76b15'],['pequena','[[i:box]] Pequena','#30a46c'],['envelope','[[i:mail]] Envelope/saco','#3e63dd'],['fragil','[[i:alert]] Frágil','#8e4ec6'],['pesado','[[i:weight]] Pesado','#8d5a2b']];
-const SPOT = [['frente','Porta-malas · frente'],['meio','Porta-malas · meio'],['fundo','Porta-malas · fundo'],['banco','Banco de trás'],['frontal','Banco da frente']];
+const SPOT = [['frente','Porta-malas · perto da tampa'],['meio','Porta-malas · meio'],['fundo','Porta-malas · fundo'],['banco','Banco de trás'],['frontal','Banco da frente']];
 
 /* ---------- texto/endereço ---------- */
 const fold = s => String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
@@ -209,14 +209,18 @@ async function geocodeMissing(pkgs){
   let left = pkgs.filter(p => p.lat == null); if (!left.length) return 0;
   const q = p => [p.street, p.num, p.bairro, p.city || cityGuess(), p.cep, 'Brasil'].filter(Boolean).join(', ');
   if (S.gUrl) {
-    try { const r = await gas('geocode', left.map(p => ({ key:p.key, q:q(p) })));
-      if (r && r.ok) for (const p of left) { const g = r.data[p.key]; if (g) { p.lat = g.lat; p.lng = g.lng; } } } catch {}
+    const uniq = [...new Map(left.map(p => [p.key, { key:p.key, q:q(p) }])).values()];
+    for (let i = 0; i < uniq.length; i += 80) {
+      try { const r = await gas('geocode', uniq.slice(i, i + 80));
+        if (r && r.ok) for (const p of left) { const g = r.data[p.key]; if (g) { p.lat = g.lat; p.lng = g.lng; } } } catch {} }
     left = pkgs.filter(p => p.lat == null);
   }
-  for (const p of left.slice(0, 60)) {
+  const seenK = new Map();
+  for (const p of left.slice(0, 200)) {
+    if (seenK.has(p.key)) { const g = seenK.get(p.key); if (g) { p.lat = g.lat; p.lng = g.lng; } continue; }
     try { const u = 'https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=br&q=' + encodeURIComponent(q(p));
       const j = await (await fetch(u, { headers:{ 'Accept-Language':'pt-BR' } })).json();
-      if (j[0]) { p.lat = +j[0].lat; p.lng = +j[0].lon; }
+      if (j[0]) { p.lat = +j[0].lat; p.lng = +j[0].lon; } seenK.set(p.key, j[0] ? { lat:p.lat, lng:p.lng } : null);
     } catch {}
     await new Promise(r => setTimeout(r, 1100));
   }
@@ -554,11 +558,25 @@ const pileOf = (c, P) => c ? (P || piles()).find(p => p.stops.some(x => x.n === 
 function suggestSpot(c){ const p = pileOf(c); return p ? p.spot : 'meio'; }
 const ordemTxt = p => p.seq ? String(p.seq) : (typeof MAIS_PLUS === 'object' && MAIS_PLUS[p.id]) || '—';
 const MAIS_PLUS = {};
+/* onde colocar no carro: pelo momento da entrega e pelo tipo */
+function advice(p, c){
+  if (!c || !PLAN || !PLAN.length) return null;
+  const f = c.n / PLAN.length, fase = f <= 0.34 ? 'começo' : f <= 0.67 ? 'meio' : 'fim';
+  const t = p.cargo || '', grande = /grande|media|pesado/.test(t), peq = /pequena|envelope/.test(t), fragil = t === 'fragil';
+  let spot, onde;
+  if (grande) { spot = fase === 'começo' ? 'frente' : fase === 'meio' ? 'meio' : 'fundo'; onde = fase === 'começo' ? 'no porta-malas, perto da tampa (sai primeiro)' : fase === 'meio' ? 'no meio do porta-malas' : 'no fundo do porta-malas, encostada no banco'; }
+  else if (peq) { spot = fase === 'começo' ? 'frontal' : fase === 'meio' ? 'banco' : 'meio'; onde = fase === 'começo' ? 'no banco da frente, à mão' : fase === 'meio' ? 'no banco de trás' : 'no porta-malas, em cima das caixas do fim'; }
+  else if (fragil) { spot = fase === 'começo' ? 'frontal' : 'banco'; onde = fase === 'começo' ? 'no banco da frente, sozinha' : 'no banco de trás, nunca embaixo de caixas'; }
+  else { spot = fase === 'começo' ? 'banco' : fase === 'meio' ? 'meio' : 'fundo'; onde = fase === 'começo' ? 'por cima, à mão' : fase === 'meio' ? 'no meio do carro' : 'no fundo do porta-malas'; }
+  const quando = fase === 'começo' ? 'no COMEÇO da rota' : fase === 'meio' ? 'no MEIO do caminho' : 'no FIM da rota';
+  const tipo = { grande:'Essa caixa grande', media:'Essa caixa média', pequena:'Essa caixa pequena', envelope:'Esse envelope', fragil:'Esse pacote frágil', pesado:'Esse pacote pesado' }[t] || 'Esse pacote';
+  return { spot, fase, txt: `Kevin, a <b>Ordem ${esc(ordemTxt(p))}</b> (${esc(p.street)}, ${esc(p.num)}) é entregue <b>${quando}</b> — parada ${c.n} de ${PLAN.length}, por volta de ${hhmm(c.eta)}. ${tipo} vai <b>${onde}</b>.` };
+}
 function showHit(list, raw){
   const box = $('#hit');
   if (!list.length) { if (navigator.vibrate) navigator.vibrate([80,60,80]); box.innerHTML = `<div class="hitbox bad"><div class="meta">FORA DA ROTA</div><p><b>Este pacote não está na rota de hoje.</b></p><p class="tn">${esc(raw || '')}</p><p class="mut">Deixe separado e confira com a plataforma.</p></div>`; return; }
   const p = list[0]; HIT = p; const P = piles(), c = stopOf(p), pl = pileOf(c, P);
-  const first = !p.scanned; p.scanned = p.scanned || Date.now(); if (!p.spot) p.spot = pl ? pl.spot : 'meio';
+  const first = !p.scanned; p.scanned = p.scanned || Date.now(); const adv = advice(p, c); if (!p.spotManual) p.spot = adv ? adv.spot : (pl ? pl.spot : 'meio');
   const same = DAY.pkgs.filter(x => x.key === p.key), cli = same.filter(x => fold(x.compl) === fold(p.compl));
   const falta = same.filter(x => !x.scanned);
   const row = x => `<div class="pk">${x.scanned ? '[[i:check]]' : '[[i:clock]]'} <span class="ordem">${esc(ordemTxt(x))}</span> <span class="meta">${esc(x.compl || '—')}</span> <span class="tn">${esc(x.id.slice(-6))}</span></div>`;
@@ -568,8 +586,10 @@ function showHit(list, raw){
   ${first ? '' : '<p class="tag warn">[[i:alert]] Já escaneado antes</p>'}
   <p><b>${esc(p.street)}, ${esc(p.num)}</b> ${esc(p.compl)}<br><span class="meta">${esc(p.bairro)} · <span class="plat" style="background:${PLAT[p.plat][1]}">${PLAT[p.plat][0]}</span> <span class="tn">${esc(p.id)}</span></span></p>
   ${same.length > 1 ? `<div class="junto">${cli.length > 1 ? `<b>[[i:users]] Mesmo cliente (${esc(p.compl || 'sem complemento')}): junte ${cli.length} pacotes</b>${cli.filter(x => x !== p).map(row).join('')}` : ''}${same.length > cli.length ? `<b class="sub2">[[i:building]] Mesmo prédio, outro cliente</b>${same.filter(x => !cli.includes(x)).map(row).join('')}` : ''}${falta.length ? `<p class="meta">Faltam escanear ${falta.length} deste endereço: Ordem ${falta.map(x => esc(ordemTxt(x))).join(', ')}.</p>` : '<p class="meta">[[i:check]] Endereço completo. Prenda juntos com elástico.</p>'}</div>` : ''}
+  ${!c ? '<div class="advice fase-c">[[i:alert]] <span>Este endereço não foi achado no mapa, então ainda não tem lugar na rota. Deixe por cima e confira o endereço.</span></div>' : ''}
+  ${adv ? `<div class="advice fase-${adv.fase === 'começo' ? 'a' : adv.fase === 'meio' ? 'b' : 'c'}">[[i:car]] <span>${adv.txt}</span></div>` : ''}
   <div class="meta" style="margin-top:8px">Tipo da mercadoria</div><div class="chips">${CARGO.map(([k,l,col]) => `<button class="chip" data-cargo="${k}" aria-pressed="${p.cargo === k}"><span class="dot" style="background:${col}"></span>${esc(l)}</button>`).join('')}</div>
-  <div class="meta" style="margin-top:8px">Lugar no carro (sugestão do monte ${pl ? pl.L : ''})</div><div class="chips">${SPOT.map(([k,l]) => `<button class="chip" data-spot="${k}" aria-pressed="${p.spot === k}">${esc(l)}</button>`).join('')}</div></div>`;
+  <div class="meta" style="margin-top:8px">Lugar no carro ${p.spotManual ? '(você escolheu)' : '(automático)'}</div><div class="chips">${SPOT.map(([k,l]) => `<button class="chip" data-spot="${k}" aria-pressed="${p.spot === k}">${esc(l)}</button>`).join('')}</div></div>`;
   saveAll(); renderMala();
 }
 function renderMala(){
@@ -681,7 +701,7 @@ $('#reopt').addEventListener('click', async () => { toast('Pegando sua localiza�
 $('#scanBtn').addEventListener('click', startScan);
 $('#manualGo').addEventListener('click', () => showHit(findPkg($('#manual').value), $('#manual').value));
 $('#manual').addEventListener('keydown', e => { if (e.key === 'Enter') showHit(findPkg($('#manual').value), $('#manual').value); });
-$('#hit').addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b || !HIT) return; if (b.dataset.cargo) HIT.cargo = b.dataset.cargo; if (b.dataset.spot) { HIT.spot = b.dataset.spot; HIT.spotSet = true; } const same = DAY.pkgs.filter(x => x.id === HIT.id); same.forEach(x => { x.cargo = HIT.cargo; x.spot = HIT.spot; }); saveAll(); showHit([HIT]); });
+$('#hit').addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b || !HIT) return; if (b.dataset.cargo) HIT.cargo = b.dataset.cargo; if (b.dataset.spot) { HIT.spot = b.dataset.spot; HIT.spotSet = true; HIT.spotManual = true; } const same = DAY.pkgs.filter(x => x.id === HIT.id); same.forEach(x => { x.cargo = HIT.cargo; x.spot = HIT.spot; x.spotManual = HIT.spotManual; }); saveAll(); showHit([HIT]); });
 $('#homeGps').addEventListener('click', setHomeGps);
 $('#homeFind').addEventListener('click', () => { const a = $('#homeAddr').value.trim(); if (a) setHomeAddr(a); });
 ['sTime','sSpeed','sSvc','sCommute','sSide'].forEach(id => $('#' + id).addEventListener('change', () => { S.start = $('#sTime').value || '08:30'; S.speed = Math.max(8, +$('#sSpeed').value || 20); S.svc = Math.max(1, +$('#sSvc').value || 2); S.commute = Math.max(0, +$('#sCommute').value || 0); S.side = $('#sSide').checked; saveAll(); toast('Salvo'); }));
