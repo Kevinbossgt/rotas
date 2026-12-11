@@ -2,7 +2,7 @@
    Tudo roda no celular. Dados ficam no aparelho e, se configurado, na sua planilha Google. */
 'use strict';
 (() => {
-const VERSION = '1.8.3';
+const VERSION = '1.9.0';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
@@ -420,6 +420,8 @@ async function onText(t){
   if (/^(rota|montar|otimiza)/.test(c)) return doBuild();
   if (/^(semana|resumo)/.test(c)) { go('semana'); return say('<p>Abri o resumo da semana.</p>'); }
   if (/^(carga|carregar)/.test(c)) { go('carga'); return; }
+  if (/^(pdf|imprimir|impress)/.test(c)) return printRoute();
+  if (/^(compartilhar|mae|mãe|enviar link)/.test(c)) return shareRoute();
   if (/^(excluir|apagar|deletar|remover)/.test(c)) return listFiles();
   if (/^(limpar|novo dia|dia novo)/.test(c)) return newDay();
   if (/^casa\b/.test(c)) { const a = t.replace(/^casa[:\s]*/i,''); if (a.length > 6) return setHomeAddr(a); return setHomeGps(); }
@@ -428,6 +430,9 @@ async function onText(t){
     return say(`<p>Adicionei <b>${pk.length}</b> endereço(s)${sem ? `, ${sem} sem localização` : ''}. Total: ${DAY.pkgs.length} pacotes.</p>`, 'bot', [['build','[[i:map]] Montar rota','sig']]); }
   say('<p>Não entendi. Mande a planilha pelo [[i:clip]], cole endereços (um por linha) ou escreva <b>ajuda</b>.</p>');
 }
+function quick(){ const q = $('#quick'); if (!q) return; q.innerHTML = [['build','[[i:map]] Montar rota'],['pdf','[[i:copy]] PDF / Imprimir'],['share','[[i:users]] Compartilhar'],['carga','[[i:scan]] Escanear'],['del','[[i:trash]] Excluir planilha']].map(([k,l]) => `<button type="button" class="qk" data-q="${k}">${l}</button>`).join(''); }
+document.addEventListener('click', e => { const b = e.target.closest('[data-q]'); if (!b) return; const k = b.dataset.q;
+  if (k === 'build') return doBuild(); if (k === 'pdf') { say('<p>[[i:copy]] PDF / Imprimir</p>', 'me'); return printRoute(); } if (k === 'share') return shareRoute(); if (k === 'carga') return go('carga'); if (k === 'del') return listFiles(); });
 function help(){ say(`<p><b>Como usar</b></p><p>[[i:clip]] Mande as planilhas do dia (Shopee, Amazon, Mercado Livre, Shein…). Pode mandar várias.</p><p>[[i:note]] Ou cole endereços, um por linha.</p><p>[[i:map]] <b>rota</b> monta o circuito saindo de casa.</p><p>[[i:box]] <b>carga</b> abre o leitor de etiquetas.</p><p>[[i:home]] <b>casa</b> salva sua casa pelo GPS (ou "casa Rua X, 10").</p><p>[[i:chart]] <b>semana</b> mostra o resumo para a nota fiscal.</p>`); }
 async function doBuild(){
   if (!DAY || !DAY.pkgs.length) return say('<p>Ainda não tenho pacotes de hoje. Mande a planilha pelo [[i:clip]].</p>');
@@ -444,7 +449,7 @@ async function doBuild(){
   <p>[[i:chart]] <b>Comparação</b> ${C.hasRef ? 'com a Ordem da sua planilha' : 'com a ordem das linhas da planilha'}:</p>
   <table class="cmp"><tr><th></th><th class="n">km</th><th class="n">volta na rua</th><th class="n">tempo</th></tr>${line('ref')}${line('adj')}${line('app')}</table>
   ${DAY.used === 'ref' ? '<p>Você escolheu seguir a ordem da planilha.</p>' : ganho > 0 ? `<p>Com <b>${lbl[DAY.used]}</b> você economiza <b>~${ganho} min</b> e ${Math.max(0, C.ref.re - C[DAY.used].re)} voltas na mesma rua.</p>` : '<p>A ordem da sua planilha já estava ótima.</p>'}`, 'bot',
-    [['open:rota','Abrir rota','sig'], ['open:carga','[[i:box]] Separar pacotes',''], ['use:ref','Usar ordem da planilha','ghost'], ['use:adj','Planilha ajustada','ghost'], ['use:app','Rota do app','ghost'], ['use:best','Melhor automático','ghost']]);
+    [['open:rota','Abrir rota','sig'], ['pdf','[[i:copy]] PDF / Imprimir',''], ['open:carga','[[i:box]] Separar pacotes',''], ['use:ref','Usar ordem da planilha','ghost'], ['use:adj','Planilha ajustada','ghost'], ['use:app','Rota do app','ghost'], ['use:best','Melhor automático','ghost']]);
 }
 function filesOfDay(){
   if (!DAY) return [];
@@ -672,6 +677,7 @@ $('#v-chat').addEventListener('drop', e => { e.preventDefault(); const f = [...e
 $('#msgs').addEventListener('click', async e => {
   const b = e.target.closest('[data-act]'); if (!b) return; const a = b.dataset.act;
   if (a === 'build') return doBuild();
+  if (a === 'pdf') return printRoute();
   if (a === 'newday') return newDay();
   if (a.startsWith('use:')) { DAY.mode = a.slice(4); saveAll(); CHAT.splice(-1); return doBuild(); }
   if (a.startsWith('del:')) return askDelete(a.slice(4));
@@ -731,13 +737,13 @@ new MutationObserver(ms => { for (const m of ms) { if (m.type === 'characterData
 if (location.hash.startsWith('#cfg=')) { try { const c = JSON.parse(decodeURIComponent(escape(atob(location.hash.slice(5))))); if (c.u) S.gUrl = c.u; if (c.t) S.gTok = c.t; S.viewer = !!c.v; save('settings', S); toast(S.viewer ? '[[i:map]] Rota do Kevin ligada neste celular' : '[[i:cloud]] Memória Google ligada neste celular', 4000); } catch {} history.replaceState(null, '', location.pathname); }
 if (DAY && DAY.date !== today() && DAY.pkgs.some(p => p.status === 'pend')) say(`<p>Bom dia! Ficaram ${DAY.pkgs.filter(p => p.status === 'pend').length} pacotes de ${esc(DAY.date)} sem baixa. Quer continuar com eles ou começar do zero?</p>`, 'bot', [['open:rota','Continuar','sig'], ['newday','Começar dia novo','ghost']]);
 if (!CHAT.length) say(`<p>Olá, Kevin! Eu monto sua rota.</p><p>[[i:clip]] Mande as planilhas do dia (Shopee, Amazon, Mercado Livre, Shein…) ou cole os endereços aqui.</p>${S.home ? '' : '<p>[[i:home]] Primeiro, escreva <b>casa</b> quando estiver em casa, para eu salvar o início e o fim da rota.</p>'}`);
-drawChat(); render(); flush();
+quick(); drawChat(); render(); flush();
 async function pullDay(){
   if (!S.viewer || !S.gUrl) return;
   try { const r = await gas('getDay', {}); if (r && r.ok && r.data && r.data.DAY) { DAY = r.data.DAY; if (r.data.home) S.home = r.data.home; save('day', DAY); $('#sub').textContent = 'rota do Kevin · ' + new Date(r.data.at).toLocaleTimeString('pt-BR', { hour:'2-digit', minute:'2-digit' }); render(); } } catch {}
 }
 function printRoute(){
-  if (!currentPlan() || !PLAN.length) return toast('Monte a rota primeiro');
+  if (!currentPlan() || !PLAN.length) { toast('Monte a rota primeiro'); return say('<p>Para gerar o PDF, primeiro mande a planilha e toque em <b>Montar rota</b>.</p>'); }
   const P = piles(); let k = 0;
   const rows = PLAN.flatMap(c => { const pl = pileOf(c, P); return c.addrs.flatMap(a => a.pk.map(p => { k++; const cg = CARGO.find(x => x[0] === p.cargo); const sp = (SPOT.find(x => x[0] === p.spot) || [])[1] || ''; const adv = advice(p, c);
     return `<tr><td class="c">${c.n}</td><td class="c"><b>${esc(ordemTxt(p))}</b></td><td>${esc(p.street)}, ${esc(p.num)}${p.compl ? ' · ' + esc(p.compl) : ''}<br><small>${esc(p.bairro)} · ${esc(p.id)}${a.walk >= 15 ? ' · a pé ' + Math.round(a.walk/10)*10 + ' m' : ''}${a.win.length ? ' · horário ' + a.win.map(w => hhmm(w[0]) + '–' + hhmm(w[1])).join('/') : ''}</small></td><td class="c">${hhmm(a.eta)}</td><td class="c">${pl ? pl.L : ''}</td><td>${cg ? cg[1].replace(/\[\[i:[a-z]+\]\]\s*/,'') : ''}${(cg || p.spotManual) && sp ? '<br><small>' + esc(sp) + '</small>' : (adv ? '<br><small>' + adv.fase + '</small>' : '')}</td><td class="c">☐</td></tr>`; })); }).join('');
@@ -764,6 +770,6 @@ if (S.viewer) {
   pullDay(); setInterval(pullDay, 30000); document.addEventListener('visibilitychange', () => { if (!document.hidden) pullDay(); });
   go('rota');
 }
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').then(r => { r.addEventListener('updatefound', () => { const w = r.installing; w && w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) toast('Nova versão instalada — reabra o app', 5000); }); }); });
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update(); }); r.update(); r.addEventListener('updatefound', () => { const w = r.installing; w && w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) { toast('Atualizando o app…', 2000); setTimeout(() => location.reload(), 800); } }); }); });
 window.__rb = { build, currentPlan, get PLAN(){ return PLAN; }, get DAY(){ return DAY; }, S, findPkg, onFiles, onText };
 })();

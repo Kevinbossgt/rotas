@@ -151,3 +151,4 @@ h3.sub{font-size:13px;color:var(--mut);text-transform:uppercase;letter-spacing:.
   #print th{background:#eee}#print td.c{text-align:center;white-space:nowrap}#print small{color:#444}#print tr{break-inside:avoid}
   @page{size:A4;margin:10mm}
 }
+.quick{position:sticky;bottom:calc(146px + var(--safe-b));display:flex;gap:6px;overflow-x:auto;padding:4px 0;scrollbar-width:none}.quick::-webkit-scrollbar{display:none}.qk{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--card);font-weight:600;font-size:13.5px;cursor:pointer;box-shadow:var(--sh)}.qk .i{color:var(--acc)}.viewer .quick{display:none}
