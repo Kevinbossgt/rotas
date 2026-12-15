@@ -2,7 +2,7 @@
    Tudo roda no celular. Dados ficam no aparelho e, se configurado, na sua planilha Google. */
 'use strict';
 (() => {
-const VERSION = '1.9.2';
+const VERSION = '2.0.0';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
@@ -14,7 +14,7 @@ const toast = (m, ms=2600) => { const t = $('#toast'); t.textContent = m; t.hidd
 const K = 'rotasboss:';
 const load = (k, d) => { try { const v = localStorage.getItem(K+k); return v ? JSON.parse(v) : d; } catch { return d; } };
 const save = (k, v) => { try { localStorage.setItem(K+k, JSON.stringify(v)); } catch (e) { toast('Memória do celular cheia'); } };
-const S = Object.assign({ home:null, start:'08:30', speed:20, svc:2, commute:25, walk:150, side:false, gUrl:'', gTok:'' }, load('settings', {}));
+const S = Object.assign({ who:'Kevin', home:null, start:'08:30', speed:20, svc:2, commute:25, walk:150, side:false, gUrl:'', gTok:'' }, load('settings', {}));
 let DAY = load('day', null);            // {date, pkgs:[], order:[keys], pins:{}, builtAt}
 let LEARN = load('learn', {});          // key -> {lat,lng,dlat,dlng,note,n,last,type}
 let LOG = load('log', []);              // entregas
@@ -421,7 +421,7 @@ async function onText(t){
   if (/^(semana|resumo)/.test(c)) { go('semana'); return say('<p>Abri o resumo da semana.</p>'); }
   if (/^(carga|carregar)/.test(c)) { go('carga'); return; }
   const cfgM = t.match(/#cfg=([A-Za-z0-9+\/=]+)/);
-  if (cfgM) { try { const cc = JSON.parse(decodeURIComponent(escape(atob(cfgM[1])))); if (cc.u) S.gUrl = cc.u; if (cc.t) S.gTok = cc.t; S.viewer = !!cc.v; save('settings', S); syncPill(); pushDay(); quick(); return say(cc.v ? '<p>[[i:map]] Pronto! Este celular agora mostra a rota do Kevin. Feche e abra o app.</p>' : '<p>[[i:cloud]] Memória Google ligada neste app! Agora o Compartilhar funciona.</p>'); } catch { return say('<p>Esse link de configuração está incompleto. Copie ele inteiro.</p>'); } }
+  if (cfgM) { try { const cc = JSON.parse(decodeURIComponent(escape(atob(cfgM[1])))); if (cc.u) S.gUrl = cc.u; if (cc.t) S.gTok = cc.t; S.viewer = !!cc.v; if (cc.w) S.who = cc.w; save('settings', S); syncPill(); pushDay(); quick(); return say(cc.v ? '<p>[[i:map]] Pronto! Este celular agora mostra a rota do Kevin. Feche e abra o app.</p>' : '<p>[[i:cloud]] Memória Google ligada neste app! Agora o Compartilhar funciona.</p>'); } catch { return say('<p>Esse link de configuração está incompleto. Copie ele inteiro.</p>'); } }
   if (/^(pdf|imprimir|impress)/.test(c)) return printRoute();
   if (/^(compartilhar|mae|mãe|enviar link)/.test(c)) return shareRoute();
   if (/^(excluir|apagar|deletar|remover)/.test(c)) return listFiles();
@@ -499,7 +499,7 @@ function learnFrom(pkgs){
     L.type = L.type || p.kind; rows.push(addrRow(p, L)); }
   if (rows.length) enqueue('learn', rows);
 }
-function addrRow(p, L){ return { chave:p.key, rua:p.street, numero:p.num, complemento:p.compl, tipo:p.kind || L.type || '', bairro:p.bairro, cep:p.cep, cidade:p.city, lat:L.lat, lng:L.lng, lat_entrega:L.dlat ?? '', lng_entrega:L.dlng ?? '', lado:(parseInt(p.num,10) % 2 ? 'ímpar' : isFinite(parseInt(p.num,10)) ? 'par' : ''), observacao:L.note || '', entregas:L.n || 0, ultima:L.last || '' }; }
+function addrRow(p, L){ return { chave:p.key, rua:p.street, numero:p.num, complemento:p.compl, tipo:p.kind || L.type || '', bairro:p.bairro, cep:p.cep, cidade:p.city, lat:L.lat, lng:L.lng, lat_entrega:L.dlat ?? '', lng_entrega:L.dlng ?? '', lado:(parseInt(p.num,10) % 2 ? 'ímpar' : isFinite(parseInt(p.num,10)) ? 'par' : ''), observacao:L.note || '', entregas:L.n || 0, ultima:L.last || '', recebedor:L.rec || '', documento:L.doc || '', perigo:L.risk ? (L.risk.lvl + (L.risk.note ? ': ' + L.risk.note : '')) : '' }; }
 async function markPkgs(key, status, reason){
   const ps = DAY.pkgs.filter(p => p.key === key && (status === 'pend' || p.status === 'pend' || p.status !== status));
   const ts = Date.now(); let pos = null;
@@ -512,9 +512,16 @@ async function markPkgs(key, status, reason){
     enqueue('log', ps.map(p => ({ data: today(), hora: new Date(ts).toTimeString().slice(0,5), plataforma: PLAT[p.plat][0], codigo: p.id, ordem: p.seq, endereco: p.full, bairro: p.bairro, status: status === 'ok' ? 'entregue' : 'não entregue', motivo: reason || '', lat: pos?.lat ?? '', lng: pos?.lng ?? '' })));
     if (ps[0]) enqueue('learn', [addrRow(ps[0], L)]);
   }
+  enqueue('mark', ps.map(p => ({ data: today(), codigo: p.id, status, motivo: reason || '', ts, quem: S.who })));
+  for (const p of ps) p.by = S.who;
   saveAll(); render();
 }
 
+/* ---------- risco, recebedor, a pé ---------- */
+const riskOf = a => { const L = LEARN[a.key] || {}, R = LEARN['rua:' + normStreet(a.street)] || {}; return L.risk || R.risk || null; };
+const riskTag = rk => rk ? `<span class="tag risk${rk.lvl === 'perigoso' ? ' hi' : ''}">[[i:alert]] ${rk.lvl === 'perigoso' ? 'Perigoso' : 'Atenção'}${rk.note ? ': ' + esc(rk.note) : ''}${rk.scope === 'rua' ? ' (rua toda)' : ''}</span>` : '';
+const ckey = (a, p) => a.key + '|' + fold(p.compl || '');
+const walkUrl = (c, a) => `https://www.google.com/maps/dir/?api=1&origin=${c.park.plat ?? c.park.lat},${c.park.plng ?? c.park.lng}&destination=${a.lat},${a.lng}&travelmode=walking`;
 /* ---------- desenho: rota ---------- */
 const wz = s => `https://waze.com/ul?ll=${s.plat ?? s.lat}%2C${s.plng ?? s.lng}&navigate=yes`;
 function cargoBadge(p){ const c = CARGO.find(x => x[0] === p.cargo); return c ? `<span class="tag"><span class="dot" style="background:${c[2]}"></span> ${esc(c[1])}${p.spot ? ' · ' + esc((SPOT.find(s => s[0] === p.spot)||[])[1]||'') : ''}</span>` : ''; }
@@ -530,13 +537,15 @@ function renderRota(){
     const np = c.addrs.reduce((a,x) => a + x.pk.length, 0);
     return `<section class="stop${next ? ' next' : ''}${pend ? '' : ' done'}" id="c${c.n}"><div class="sh"><div class="car"><div><small>carro</small>${c.n}</div></div>
     <h3>${esc(c.park.street)}, ${esc(c.park.num)}</h3><div class="meta">~<b>${hhmm(c.eta)}</b> · ${esc(c.park.bairro)} · <b>${np} pacote${np > 1 ? 's' : ''}</b>${c.addrs.length > 1 ? ` · ${c.addrs.length} endereços a pé` : ''}</div>
-    <div class="row"><a class="btn wz" href="${wz(c.park)}" target="_blank" rel="noopener">[[i:nav]] Waze</a><a class="btn ghost" href="https://www.google.com/maps/dir/?api=1&destination=${c.park.plat ?? c.park.lat},${c.park.plng ?? c.park.lng}&travelmode=driving" target="_blank" rel="noopener">Maps</a></div></div>
+    ${c.addrs.some(riskOf) ? `<div class="riskbar">[[i:alert]] Atenção nesta parada: ${c.addrs.filter(riskOf).map(a => esc(a.street) + ', ' + esc(a.num)).join(' · ')}</div>` : ''}
+    <div class="row"><a class="btn wz" href="${wz(c.park)}" target="_blank" rel="noopener">[[i:car]] Ir de carro (Waze)</a></div></div>
     ${c.addrs.map(a => { const st = a.pk.every(p => p.status === 'ok') ? 'ok' : a.pk.some(p => p.status === 'fail') ? 'fail' : ''; const L = LEARN[a.key] || {};
       const clients = groupBy(a.pk, p => fold(p.compl) + '|' + fold(p.name));
       return `<div class="ad ${st}" id="a-${cssId(a.key)}"><h4>${esc(a.street)}, ${esc(a.num)}</h4>
-      <div class="tags">${a.walk >= 15 ? `<span class="tag">[[i:walk]] ${Math.round(a.walk/10)*10} m a pé</span>` : `<span class="tag">[[i:car]] no carro</span>`}<span class="tag">~${hhmm(a.eta)}</span>${a.side ? `<span class="tag">lado ${a.side}</span>` : ''}${a.win.length ? `<span class="tag warn">[[i:clock]] ${a.win.map(w => hhmm(w[0]) + '–' + hhmm(w[1])).join(' / ')}</span>` : ''}${a.comm ? '<span class="tag warn">[[i:building]] comercial</span>' : ''}${L.n ? `<span class="tag">[[i:check]] ${L.n}x aqui</span>` : ''}${(DAY.pins||{})[a.key] ? `<span class="tag">[[i:pin]] ${DAY.pins[a.key] === 'first' ? 'primeiro' : 'último'}</span>` : ''}</div>
+      ${a.walk >= 15 ? `<div class="walkbox">[[i:walk]] <div><b>A pé ${Math.round(a.walk/10)*10} m</b> (~${Math.max(1, Math.round(a.walk/1.2/60))} min)${normStreet(a.street) !== normStreet(c.park.street) ? ` · outra rua: saia da <b>${esc(c.park.street)}</b> e vá até a <b>${esc(a.street)}</b>` : ' · mesma rua do carro'}</div><a class="btn sm" href="${walkUrl(c, a)}" target="_blank" rel="noopener">[[i:walk]] Maps a pé</a></div>` : ''}
+      <div class="tags">${riskTag(riskOf(a))}${a.walk >= 15 ? '' : `<span class="tag">[[i:car]] no carro</span>`}<span class="tag">~${hhmm(a.eta)}</span>${a.side ? `<span class="tag">lado ${a.side}</span>` : ''}${a.win.length ? `<span class="tag warn">[[i:clock]] ${a.win.map(w => hhmm(w[0]) + '–' + hhmm(w[1])).join(' / ')}</span>` : ''}${a.comm ? '<span class="tag warn">[[i:building]] comercial</span>' : ''}${L.n ? `<span class="tag">[[i:check]] ${L.n}x aqui</span>` : ''}${(DAY.pins||{})[a.key] ? `<span class="tag">[[i:pin]] ${DAY.pins[a.key] === 'first' ? 'primeiro' : 'último'}</span>` : ''}</div>
       ${L.note ? `<div class="note">[[i:note]] ${esc(L.note)}</div>` : ''}
-      ${clients.map(g => `<div class="pk">${g.length > 1 ? `<span class="tag warn">[[i:users]] ${g.length} do mesmo cliente</span>` : ''}${g[0].name ? `<b>${esc(g[0].name)}</b>` : ''} <span class="meta">${esc(g[0].compl)}</span></div>${g.map(p => `<div class="pk"><span class="plat" style="background:${PLAT[p.plat][1]}">${PLAT[p.plat][0]}</span>${p.seq ? `<span class="ordem">${esc(p.seq)}</span>` : ''}<span class="tn">${esc(p.id)}</span>${cargoBadge(p)}${p.status === 'fail' ? `<span class="tag warn">[[i:x]] ${esc(p.reason)}</span>` : ''}</div>`).join('')}`).join('')}
+      ${clients.map(g => { const R = LEARN[ckey(a, g[0])] || {}; return `<div class="pk">${g.length > 1 ? `<span class="tag warn">[[i:users]] ${g.length} do mesmo cliente</span>` : ''}${g[0].name ? `<b>${esc(g[0].name)}</b>` : ''} <span class="meta">${esc(g[0].compl)}</span></div>${R.rec || R.doc ? `<div class="recv">[[i:users]] Recebe: <b>${esc(R.rec || '')}</b>${R.doc ? ` · doc ${esc(R.doc)}` : ''} <button class="lnk" data-rec="${esc(ckey(a, g[0]))}">editar</button></div>` : `<div class="recv mut"><button class="lnk" data-rec="${esc(ckey(a, g[0]))}">+ quem recebe (nome e documento)</button></div>`}${g.map(p => `<div class="pk"><span class="plat" style="background:${PLAT[p.plat][1]}">${PLAT[p.plat][0]}</span>${p.seq ? `<span class="ordem">${esc(p.seq)}</span>` : ''}<span class="tn">${esc(p.id)}</span>${cargoBadge(p)}${p.status === 'fail' ? `<span class="tag warn">[[i:x]] ${esc(p.reason)}</span>` : ''}${p.by && p.status !== 'pend' ? `<span class="tag">por ${esc(p.by)}</span>` : ''}</div>`).join('')}`; }).join('')}
       <div class="row">${st === 'ok' ? `<button class="btn sm ghost" data-undo="${esc(a.key)}">Desfazer</button>` : `<button class="btn ok" data-ok="${esc(a.key)}">[[i:check]] Entregue</button><button class="btn bad sm" data-fail="${esc(a.key)}">[[i:x]] Não entregue</button>`}<button class="btn sm ghost" data-more="${esc(a.key)}">[[i:more]]</button></div></div>`; }).join('')}
     </section>`; }).join('') + (S.home ? `<div class="home"><b>Volta para casa · ~${hhmm(ENDT)}</b><a class="btn wz" href="https://waze.com/ul?ll=${S.home.lat}%2C${S.home.lng}&navigate=yes" target="_blank" rel="noopener">[[i:nav]] Waze casa</a></div>` : '');
   const pts = PLAN.filter(c => c.addrs.some(a => a.pk.some(p => p.status === 'pend'))).map(c => `${c.park.plat ?? c.park.lat},${c.park.plng ?? c.park.lng}`);
@@ -711,7 +720,13 @@ $('#stops').addEventListener('click', async e => {
   if (t.dataset.why) return markPkgs(t.dataset.why, 'fail', t.dataset.r);
   if (t.dataset.cancel) return render();
   if (t.dataset.more) { const k = t.dataset.more, box = t.parentElement; const L = LEARN[k] || {};
-    box.innerHTML = `<input class="inp" data-note="${esc(k)}" placeholder="Nota fixa deste endereço (portão, interfone, lado…)" value="${esc(L.note || '')}"><button class="btn sm" data-savenote="${esc(k)}">Salvar nota</button><button class="btn sm ghost" data-pin="${esc(k)}" data-p="first">[[i:pin]] Fazer primeiro</button><button class="btn sm ghost" data-pin="${esc(k)}" data-p="last">Deixar por último</button><button class="btn sm ghost" data-pin="${esc(k)}" data-p="">Automático</button><button class="btn sm ghost" data-cancel="1">Fechar</button>`; return; }
+    box.innerHTML = `<input class="inp" data-note="${esc(k)}" placeholder="Nota fixa deste endereço (portão, interfone, lado…)" value="${esc(L.note || '')}"><button class="btn sm" data-savenote="${esc(k)}">Salvar nota</button><div class="riskset"><span class="meta">Segurança:</span><button class="btn sm ghost" data-risk="${esc(k)}" data-l="">Normal</button><button class="btn sm ghost" data-risk="${esc(k)}" data-l="atenção">Atenção</button><button class="btn sm bad" data-risk="${esc(k)}" data-l="perigoso">Perigoso</button><label class="chk"><input type="checkbox" id="riskRua"> vale para a rua toda</label></div><button class="btn sm ghost" data-pin="${esc(k)}" data-p="first">[[i:pin]] Fazer primeiro</button><button class="btn sm ghost" data-pin="${esc(k)}" data-p="last">Deixar por último</button><button class="btn sm ghost" data-pin="${esc(k)}" data-p="">Automático</button><button class="btn sm ghost" data-cancel="1">Fechar</button>`; return; }
+  if (t.dataset.risk != null && t.dataset.l != null) { const k = t.dataset.risk, lvl = t.dataset.l, p = DAY.pkgs.find(p => p.key === k); const note = (t.closest('.row').querySelector('input[data-note]') || {}).value || ''; const rua = (t.closest('.row').querySelector('#riskRua') || {}).checked;
+    const tk = rua && p ? 'rua:' + normStreet(p.street) : k; const L = LEARN[tk] || (LEARN[tk] = { n:0 }); L.risk = lvl ? { lvl, note: note.trim(), scope: rua ? 'rua' : 'end' } : null; if (!lvl && rua) { const A = LEARN[k]; if (A) A.risk = null; }
+    if (p) enqueue('learn', [{ ...addrRow(p, LEARN[k] || {}), chave: tk, perigo: lvl ? lvl + (note ? ': ' + note : '') : '' }]); saveAll(); toast(lvl ? 'Marcado: ' + lvl : 'Marcado como normal'); return render(); }
+  if (t.dataset.rec) { const k = t.dataset.rec, R = LEARN[k] || {}; const box = t.closest('.recv'); box.classList.remove('mut'); box.innerHTML = `<input class="inp" id="recN" placeholder="Nome de quem recebe" value="${esc(R.rec || '')}"><input class="inp" id="recD" placeholder="Documento (RG/CPF)" value="${esc(R.doc || '')}" inputmode="text"><button class="btn sm sig" data-recsave="${esc(k)}">Salvar</button>`; return; }
+  if (t.dataset.recsave) { const k = t.dataset.recsave, box = t.closest('.recv'); const L = LEARN[k] || (LEARN[k] = { n:0 }); L.rec = box.querySelector('#recN').value.trim(); L.doc = box.querySelector('#recD').value.trim(); const ak = k.split('|').slice(0, 3).join('|'); const p = DAY.pkgs.find(p => p.key === ak);
+    if (p) enqueue('learn', [{ ...addrRow(p, L), chave: k, complemento: p.compl }]); saveAll(); toast('Salvo — da próxima vez já aparece'); return render(); }
   if (t.dataset.savenote) { const k = t.dataset.savenote, v = t.parentElement.querySelector('input').value.trim(); const L = LEARN[k] || (LEARN[k] = { n:0 }); L.note = v; const p = DAY.pkgs.find(p => p.key === k); if (p) enqueue('learn', [addrRow(p, L)]); saveAll(); toast('Nota salva'); return render(); }
   if (t.dataset.pin != null && t.dataset.p != null) { DAY.pins = DAY.pins || {}; if (t.dataset.p) DAY.pins[t.dataset.pin] = t.dataset.p; else delete DAY.pins[t.dataset.pin]; build(); toast('Rota refeita'); return; }
 });
@@ -744,13 +759,21 @@ function iconize(root){
 new MutationObserver(ms => { for (const m of ms) { if (m.type === 'characterData') { if (ICRE.test(m.target.nodeValue) && m.target.parentNode) iconize(m.target.parentNode); } else m.addedNodes.forEach(n => { if (n.nodeType === 1) iconize(n); else if (n.nodeType === 3 && ICRE.test(n.nodeValue) && n.parentNode) iconize(n.parentNode); }); } }).observe(document.body, { childList:true, subtree:true, characterData:true });
 
 /* ---------- início ---------- */
-if (location.hash.startsWith('#cfg=')) { try { const c = JSON.parse(decodeURIComponent(escape(atob(location.hash.slice(5))))); if (c.u) S.gUrl = c.u; if (c.t) S.gTok = c.t; S.viewer = !!c.v; save('settings', S); toast(S.viewer ? '[[i:map]] Rota do Kevin ligada neste celular' : '[[i:cloud]] Memória Google ligada neste celular', 4000); } catch {} history.replaceState(null, '', location.pathname); }
+if (location.hash.startsWith('#cfg=')) { try { const c = JSON.parse(decodeURIComponent(escape(atob(location.hash.slice(5))))); if (c.u) S.gUrl = c.u; if (c.t) S.gTok = c.t; S.viewer = !!c.v; if (c.w) S.who = c.w; save('settings', S); toast(S.viewer ? '[[i:map]] Rota do Kevin ligada neste celular' : '[[i:cloud]] Memória Google ligada neste celular', 4000); } catch {} history.replaceState(null, '', location.pathname); }
 if (DAY && DAY.date !== today() && DAY.pkgs.some(p => p.status === 'pend')) say(`<p>Bom dia! Ficaram ${DAY.pkgs.filter(p => p.status === 'pend').length} pacotes de ${esc(DAY.date)} sem baixa. Quer continuar com eles ou começar do zero?</p>`, 'bot', [['open:rota','Continuar','sig'], ['newday','Começar dia novo','ghost']]);
 if (!CHAT.length) say(`<p>Olá, Kevin! Eu monto sua rota.</p><p>[[i:clip]] Mande as planilhas do dia (Shopee, Amazon, Mercado Livre, Shein…) ou cole os endereços aqui.</p>${S.home ? '' : '<p>[[i:home]] Primeiro, escreva <b>casa</b> quando estiver em casa, para eu salvar o início e o fim da rota.</p>'}`);
 quick(); drawChat(); render(); flush();
+let syncing = false;
+async function syncMarks(){
+  if (!S.gUrl || !DAY || syncing) return; syncing = true;
+  try { const r = await gas('marks', { data: DAY.date }); if (r && r.ok) { let ch = false; const by = new Map(DAY.pkgs.map(p => [p.id, p]));
+    for (const m of r.data.sort((a,b) => a.ts - b.ts)) { const p = by.get(m.codigo); if (p && m.ts > (p.ts || 0)) { p.status = m.status; p.reason = m.motivo || ''; p.ts = m.ts; p.by = m.quem; ch = true; } }
+    if (ch) { save('day', DAY); render(); } } } catch {}
+  syncing = false;
+}
 async function pullDay(){
   if (!S.viewer || !S.gUrl) return;
-  try { const r = await gas('getDay', {}); if (r && r.ok && r.data && r.data.DAY) { DAY = r.data.DAY; if (r.data.home) S.home = r.data.home; save('day', DAY); $('#sub').textContent = 'rota do Kevin · ' + new Date(r.data.at).toLocaleTimeString('pt-BR', { hour:'2-digit', minute:'2-digit' }); render(); } } catch {}
+  try { const r = await gas('getDay', {}); if (r && r.ok && r.data && r.data.DAY && (!DAY || DAY.date !== r.data.DAY.date || (r.data.at || 0) > (DAY.syncAt || 0) || r.data.DAY.pkgs.length !== DAY.pkgs.length)) { const old = new Map((DAY ? DAY.pkgs : []).map(p => [p.id, p])); DAY = r.data.DAY; DAY.syncAt = r.data.at; DAY.pkgs.forEach(p => { const o = old.get(p.id); if (o && (o.ts || 0) > (p.ts || 0)) { p.status = o.status; p.reason = o.reason; p.ts = o.ts; p.by = o.by; } }); if (r.data.home) S.home = r.data.home; save('day', DAY); $('#sub').textContent = 'rota do Kevin · ' + new Date(r.data.at).toLocaleTimeString('pt-BR', { hour:'2-digit', minute:'2-digit' }); render(); } } catch {}
 }
 let LASTPDF = null;
 function buildPdf(){
@@ -777,18 +800,19 @@ async function printRoute(){
   say(`<p>[[i:copy]] PDF da rota pronto: <b>${f.name}</b> (${PLAN.length} paradas).</p><p>Toque no botão laranja para <b>enviar pelo WhatsApp, salvar em Arquivos ou imprimir</b>.</p><p class="meta">Se não abrir, use: <a href="${url}" target="_blank" rel="noopener" download="${f.name}">baixar arquivo</a></p>`, 'bot', [['pdfshare','[[i:send]] Enviar / imprimir PDF','sig']]);
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-print]')) printRoute(); });
-function shareLink(){ const cfg = btoa(unescape(encodeURIComponent(JSON.stringify({ u: S.gUrl, t: S.gTok, v: 1 })))); return location.origin + location.pathname + '#cfg=' + cfg; }
+function shareLink(){ const cfg = btoa(unescape(encodeURIComponent(JSON.stringify({ u: S.gUrl, t: S.gTok, v: 1, w: 'Ajudante' })))); return location.origin + location.pathname + '#cfg=' + cfg; }
 async function shareRoute(){
   if (!S.gUrl) { say('<p>[[i:users]] Vou gerar o <b>PDF da rota</b> para você mandar para sua mãe pelo WhatsApp.</p>'); return printRoute(); }
-  pushDay(); const url = shareLink(), txt = 'Rota do dia do Kevin (só para ver). Abra no Chrome:';
+  pushDay(); const url = shareLink(), txt = 'Rota do dia do Kevin — abra no Chrome e entregue junto comigo:';
   try { if (navigator.share) { await navigator.share({ title: 'Rota do Kevin', text: txt, url }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
   navigator.clipboard.writeText(txt + ' ' + url).then(() => toast('Link copiado — mande pelo WhatsApp'), () => prompt && toast('Não consegui copiar'));
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-share]')) shareRoute(); });
 if (!S.viewer && DAY && DAY.pkgs && DAY.pkgs.length) pushDay();
+if (S.gUrl) { syncMarks(); setInterval(syncMarks, 20000); document.addEventListener('visibilitychange', () => { if (!document.hidden) syncMarks(); }); }
 if (S.viewer) {
   document.body.classList.add('viewer');
-  if (!CHAT.some(m => /Você está vendo a rota/.test(m.html))) say('<p>[[i:map]] Você está vendo a rota do Kevin. Ela atualiza sozinha a cada 30 segundos — abra a aba <b>Rota</b>.</p>');
+  if (!CHAT.some(m => /Você está na rota do Kevin/.test(m.html))) say('<p>[[i:map]] Você está na rota do Kevin, junto com ele. Tudo que um marcar como <b>Entregue</b> aparece no celular do outro em até 20 segundos. Abra a aba <b>Rota</b>.</p>');
   pullDay(); setInterval(pullDay, 30000); document.addEventListener('visibilitychange', () => { if (!document.hidden) pullDay(); });
   go('rota');
 }

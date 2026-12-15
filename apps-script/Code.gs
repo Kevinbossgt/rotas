@@ -5,9 +5,10 @@
 const SENHA = 'troque-esta-senha';
 
 const ABAS = {
-  Enderecos: ['chave','rua','numero','complemento','tipo','bairro','cep','cidade','lat','lng','lat_entrega','lng_entrega','lado','observacao','entregas','ultima'],
+  Enderecos: ['chave','rua','numero','complemento','tipo','bairro','cep','cidade','lat','lng','lat_entrega','lng_entrega','lado','observacao','entregas','ultima','recebedor','documento','perigo'],
   Entregas: ['data','hora','plataforma','codigo','ordem','endereco','bairro','status','motivo','lat','lng'],
   Geocache: ['chave','consulta','lat','lng','data'],
+  Status: ['data','codigo','status','motivo','ts','quem'],
   RotaHoje: []
 };
 function aba_(nome){
@@ -25,11 +26,13 @@ function doPost(e){
     if (req.token !== SENHA) return out_({ ok:false, error:'senha errada' });
     const d = req.data;
     switch (req.action) {
-      case 'ping': Object.keys(ABAS).forEach(aba_); try { const ss = SpreadsheetApp.getActiveSpreadsheet(); if (/sem t[íi]tulo|untitled/i.test(ss.getName())) ss.rename('Rotas Boss - Memória'); } catch (x) {} return out_({ ok:true });
+      case 'ping': Object.keys(ABAS).forEach(n => { const sh = aba_(n); if (ABAS[n].length) sh.getRange(1, 1, 1, ABAS[n].length).setValues([ABAS[n]]); }); try { const ss = SpreadsheetApp.getActiveSpreadsheet(); if (/sem t[íi]tulo|untitled/i.test(ss.getName())) ss.rename('Rotas Boss - Memória'); } catch (x) {} return out_({ ok:true });
       case 'learn': return out_({ ok:true, n: upsert_(d) });
       case 'log': { const sh = aba_('Entregas'); const rows = d.map(r => ABAS.Entregas.map(c => r[c] ?? '')); if (rows.length) sh.getRange(sh.getLastRow()+1, 1, rows.length, rows[0].length).setValues(rows); return out_({ ok:true }); }
       case 'geocode': return out_({ ok:true, data: geocode_(d) });
       case 'putDay': { const sh = aba_('RotaHoje'); const txt = JSON.stringify(d); const parts = []; for (let i = 0; i < txt.length; i += 45000) parts.push([txt.slice(i, i + 45000)]); sh.clear(); sh.getRange(1, 1, parts.length, 1).setValues(parts); sh.getRange(1, 2).setValue(new Date()); return out_({ ok:true }); }
+      case 'mark': { const sh = aba_('Status'); const rows = d.map(x => ABAS.Status.map(k => x[k] ?? '')); if (rows.length) sh.getRange(sh.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows); return out_({ ok:true }); }
+      case 'marks': { const v = aba_('Status').getDataRange().getValues(); v.shift(); const day = String(d && d.data || ''); return out_({ ok:true, data: v.filter(r => !day || String(r[0]) === day || (r[0] instanceof Date && Utilities.formatDate(r[0], 'America/Sao_Paulo', 'yyyy-MM-dd') === day)).map(r => ({ codigo:String(r[1]), status:r[2], motivo:r[3], ts:+r[4], quem:r[5] })) }); }
       case 'getDay': { const sh = aba_('RotaHoje'); const n = sh.getLastRow(); if (!n) return out_({ ok:true, data:null }); const txt = sh.getRange(1, 1, n, 1).getValues().map(r => r[0]).join(''); return out_({ ok:true, data: txt ? JSON.parse(txt) : null }); }
       case 'pull': { const v = aba_('Enderecos').getDataRange().getValues(); const h = v.shift(); return out_({ ok:true, data: v.map(r => Object.fromEntries(h.map((c,i) => [c, r[i]]))) }); }
     }
