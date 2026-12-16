@@ -2,7 +2,7 @@
    Tudo roda no celular. Dados ficam no aparelho e, se configurado, na sua planilha Google. */
 'use strict';
 (() => {
-const VERSION = '2.0.0';
+const VERSION = '2.0.1';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
@@ -24,6 +24,7 @@ let pushT = null;
 function pushDay(){ if (!S.gUrl || S.viewer || !DAY) return; clearTimeout(pushT); pushT = setTimeout(() => { gas('putDay', { DAY, home: S.home, at: Date.now() }).catch(() => {}); }, 2500); }
 const saveAll = () => { pushDay(); save('settings', S); save('day', DAY); save('learn', LEARN); save('log', LOG.slice(-5000)); save('chat', CHAT.slice(-120)); save('queue', QUEUE); };
 
+for (const k in LEARN) { const L = LEARN[k]; if (L && L.dlat != null && (L.lat == null || !L.dok || Math.abs(L.dlat - L.lat) > 0.0006 || Math.abs(L.dlng - L.lng) > 0.0006)) { delete L.dlat; delete L.dlng; delete L.dok; } }
 /* ---------- plataformas, mercadorias ---------- */
 const PLAT = { shopee:['Shopee','#ee4d2d'], amazon:['Amazon','#232f3e'], ml:['Mercado Livre','#2d3277'], shein:['Shein','#111'], outra:['Outra','#6b7280'] };
 const CARGO = [['grande','[[i:box]] Caixa grande','#e5484d'],['media','[[i:box]] Caixa média','#f76b15'],['pequena','[[i:box]] Pequena','#30a46c'],['envelope','[[i:mail]] Envelope/saco','#3e63dd'],['fragil','[[i:alert]] Frágil','#8e4ec6'],['pesado','[[i:weight]] Pesado','#8d5a2b']];
@@ -31,11 +32,12 @@ const SPOT = [['frente','Porta-malas · perto da tampa'],['meio','Porta-malas ·
 
 /* ---------- texto/endereço ---------- */
 const fold = s => String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
-const ABBR = [[/^(r|r\.)\s/,'rua '],[/^(av|av\.)\s/,'avenida '],[/^(pca|pç|praca)\s/,'praca '],[/^(trav|tv)\.?\s/,'travessa '],[/^(al)\.?\s/,'alameda '],[/^(rod)\.?\s/,'rodovia '],[/^(estr)\.?\s/,'estrada ']];
-function normStreet(s){ let x = fold(s).replace(/[.,;]+/g,' ').replace(/\s+/g,' ').trim(); for (const [r,v] of ABBR) x = x.replace(r,v); x = x.replace(/\b(doutor|dr)\b/g,'dr').replace(/\b(professor|prof)\b/g,'prof'); return x; }
+const ABBR = [[/^(r|r\.)\s/,'rua '],[/^(av|av\.)\s/,'avenida '],[/^(pca|pc|pç|p\.|praca)\s/,'praca '],[/^(trav|tv)\.?\s/,'travessa '],[/^(al)\.?\s/,'alameda '],[/^(rod)\.?\s/,'rodovia '],[/^(estr)\.?\s/,'estrada ']];
+const NUMW = [['vinte e dois','22'],['vinte e um','21'],['quinze','15'],['treze','13'],['doze','12'],['onze','11'],['nove','9'],['sete','7'],['xv','15'],['primeiro','1']];
+function normStreet(s){ let x = fold(s).replace(/(\d)\.(?=\S)/g,'$1').replace(/\bp\.\s*/,'praca ').replace(/[.,;]+/g,' ').replace(/\s+/g,' ').trim(); for (const [r,v] of ABBR) x = x.replace(r,v); for (const [w,n] of NUMW) x = x.replace(new RegExp('\\b' + w + '\\b(?= de )'), n); x = x.replace(/\b(doutor|dr)\b/g,'dr').replace(/\b(professor|prof)\b/g,'prof'); return x; }
 function parseAddr(full){
   const raw = String(full||'').trim();
-  const m = raw.match(/^(.+?)[,\s]+(n[º°o.]?\s*)?(\d{1,6}[a-zA-Z]?|s\/?n)\b[\s,\-]*(.*)$/i);
+  const m = raw.match(/^(.+?)[,\s]+(n[º°o.]?\s*)?(\d{1,6}[a-zA-Z]?|s\/?n)\b(?!\s+de\b)[\s,\-]*(.*)$/i);
   let street = raw, num = '', compl = '';
   if (m) { street = m[1].replace(/[,\s]+$/,''); num = m[3].toUpperCase(); compl = m[4].replace(/^[,\s\-]+/,''); const sl = street.match(/^(.+?)\s*\/\s*(.+)$/); if (sl) { street = sl[1]; compl = [sl[2], compl].filter(Boolean).join(', '); } }
   compl = compl.replace(/,?\s*(centro|bairro)?\s*,?\s*(s[aã]o vicente|santos|praia grande|guaruj[aá]|cubat[aã]o)\b.*$/i,'').trim();
@@ -235,13 +237,15 @@ function groupStops(pkgs){
   const m = new Map();
   for (const p of pkgs) { if (p.lat == null) continue; let s = m.get(p.key); if (!s) { s = { key:p.key, street:p.street, num:p.num, bairro:p.bairro, city:p.city, lat:p.lat, lng:p.lng, pk:[] }; m.set(p.key, s); } s.pk.push(p); }
   for (const s of m.values()) {
-    const L = LEARN[s.key]; if (L && L.dlat != null) { s.plat = L.dlat; s.plng = L.dlng; }
+    const L = LEARN[s.key]; if (L && L.dlat != null && L.dok && hav({ lat:L.dlat, lng:L.dlng }, s) <= 60) { s.plat = L.dlat; s.plng = L.dlng; }
     s.win = s.pk.flatMap(p => p.win); s.comm = s.pk.some(p => p.kind === 'comercial');
     s.svc = S.svc + Math.max(0, s.pk.length - 1) * 0.7 + (s.pk.some(p => p.kind === 'apto') ? 1 : 0);
     s.sideNum = parseInt(s.num, 10); s.side = isFinite(s.sideNum) ? (s.sideNum % 2 ? 'ímpar' : 'par') : '';
     s.nstreet = normStreet(s.street); s.av = isAvenue(s.street);
   }
-  return [...m.values()];
+  const out = [];
+  for (const s of m.values()) { const t = out.find(o => o.num && fold(o.num) === fold(s.num) && hav(o, s) <= 20); if (t) { t.pk.push(...s.pk); t.win.push(...s.win); t.comm = t.comm || s.comm; t.svc += s.pk.length * 0.7; for (const p of s.pk) p.key = t.key; } else out.push(s); }
+  return out;
 }
 function startMin(){ const [h,m] = S.start.split(':').map(Number); return h*60 + m; }
 function simulate(order, st, from, t0){
@@ -412,7 +416,7 @@ async function commitFile(fi){
   <p>Total do dia: <b>${DAY.pkgs.length} pacotes</b>. Mande outra planilha (Amazon, Mercado Livre, Shein…) ou monte a rota.</p>`, 'bot',
   [['build','[[i:map]] Montar rota','sig'], [`map:${fi}`, 'Ajustar colunas', 'ghost'], [`del:${F.bid}`, '[[i:trash]] Excluir esta planilha', 'ghost']]);
 }
-function startDayIfNeeded(){ if (!DAY || DAY.date !== today()) DAY = { date: today(), pkgs: [], order: null, pins: {} }; }
+function startDayIfNeeded(){ if (!DAY || DAY.date !== today()) DAY = { date: today(), pkgs: [], order: null, pins: {}, kv: 2 }; }
 async function onText(t){
   say(`<p>${esc(t).replace(/\n/g,'<br>')}</p>`, 'me');
   const c = fold(t).trim();
@@ -485,10 +489,10 @@ function askDelete(bid){
   const f = filesOfDay().find(x => x.bid === bid); if (!f) return say('<p>Essa planilha já foi excluída.</p>');
   say(`<p>[[i:trash]] Excluir <b>${esc(f.name)}</b> (${f.n} pacotes) da rota de hoje? Isso não pode ser desfeito.</p>`, 'bot', [[`delok:${bid}`, 'Sim, excluir', 'bad'], ['delno', 'Cancelar', 'ghost']]);
 }
-function newDay(){ DAY = { date: today(), pkgs: [], order: null, pins: {} }; saveAll(); render(); say('<p>[[i:trash]] Dia limpo. Mande as planilhas de hoje.</p>'); }
+function newDay(){ DAY = { date: today(), pkgs: [], order: null, pins: {}, kv: 2 }; saveAll(); render(); say('<p>[[i:trash]] Dia limpo. Mande as planilhas de hoje.</p>'); }
 
 /* ---------- casa ---------- */
-function gps(){ return new Promise((res, rej) => { if (!navigator.geolocation) return rej(new Error('sem GPS')); navigator.geolocation.getCurrentPosition(p => res({ lat:p.coords.latitude, lng:p.coords.longitude }), e => rej(e), { enableHighAccuracy:true, timeout:15000, maximumAge:20000 }); }); }
+function gps(){ return new Promise((res, rej) => { if (!navigator.geolocation) return rej(new Error('sem GPS')); navigator.geolocation.getCurrentPosition(p => res({ lat:p.coords.latitude, lng:p.coords.longitude, acc:p.coords.accuracy }), e => rej(e), { enableHighAccuracy:true, timeout:15000, maximumAge:20000 }); }); }
 async function setHomeGps(){ try { const g = await gps(); S.home = { ...g, label:'Minha casa (GPS)' }; saveAll(); render(); say('<p>[[i:home]] Casa salva pela sua localização.</p>'); } catch { say('<p>Não consegui o GPS. Permita a localização ou escreva <b>casa Rua X, 123, Cidade</b>.</p>'); } }
 async function setHomeAddr(a){ const p = linesToPkgs(a)[0] || { street:a, num:'', city:'', key:'casa' }; p.lat = null; await geocodeMissing([p]); if (p.lat == null) return say('<p>Não achei esse endereço. Tente com cidade e CEP.</p>'); S.home = { lat:p.lat, lng:p.lng, label:a }; saveAll(); render(); say(`<p>[[i:home]] Casa salva: ${esc(a)}</p>`); }
 
@@ -507,7 +511,7 @@ async function markPkgs(key, status, reason){
   for (const p of ps) { p.status = status; p.reason = reason || ''; p.ts = ts; }
   if (status !== 'pend') {
     const L = LEARN[key] || (LEARN[key] = { n:0 });
-    if (status === 'ok') { L.n = (L.n||0) + 1; L.last = new Date(ts).toISOString(); if (pos && (!ps[0].lat || hav(pos, ps[0]) < 400)) { L.dlat = pos.lat; L.dlng = pos.lng; } }
+    if (status === 'ok') { L.n = (L.n||0) + 1; L.last = new Date(ts).toISOString(); const lote = ts - (markPkgs.last || 0) < 20000; markPkgs.last = ts; if (pos && !lote && (pos.acc || 99) <= 35 && ps[0].lat != null && hav(pos, ps[0]) <= 60) { L.dlat = pos.lat; L.dlng = pos.lng; L.dok = 1; } }
     for (const p of ps) LOG.push({ d: today(), h: new Date(ts).toTimeString().slice(0,5), plat: p.plat, tn: p.id, seq: p.seq, addr: p.full, bairro: p.bairro, st: status, why: reason || '' });
     enqueue('log', ps.map(p => ({ data: today(), hora: new Date(ts).toTimeString().slice(0,5), plataforma: PLAT[p.plat][0], codigo: p.id, ordem: p.seq, endereco: p.full, bairro: p.bairro, status: status === 'ok' ? 'entregue' : 'não entregue', motivo: reason || '', lat: pos?.lat ?? '', lng: pos?.lng ?? '' })));
     if (ps[0]) enqueue('learn', [addrRow(ps[0], L)]);
@@ -759,6 +763,9 @@ function iconize(root){
 new MutationObserver(ms => { for (const m of ms) { if (m.type === 'characterData') { if (ICRE.test(m.target.nodeValue) && m.target.parentNode) iconize(m.target.parentNode); } else m.addedNodes.forEach(n => { if (n.nodeType === 1) iconize(n); else if (n.nodeType === 3 && ICRE.test(n.nodeValue) && n.parentNode) iconize(n.parentNode); }); } }).observe(document.body, { childList:true, subtree:true, characterData:true });
 
 /* ---------- início ---------- */
+if (DAY && DAY.pkgs && DAY.kv !== 2) { DAY.pkgs.forEach(p => { if (!p.full) return; const pa = parseAddr(p.full); if (pa.num) { p.street = pa.street; p.num = pa.num; p.compl = pa.compl || p.compl; } p.key = keyOf(p); }); DAY.kv = 2; }
+save('day', DAY);
+
 if (location.hash.startsWith('#cfg=')) { try { const c = JSON.parse(decodeURIComponent(escape(atob(location.hash.slice(5))))); if (c.u) S.gUrl = c.u; if (c.t) S.gTok = c.t; S.viewer = !!c.v; if (c.w) S.who = c.w; save('settings', S); toast(S.viewer ? '[[i:map]] Rota do Kevin ligada neste celular' : '[[i:cloud]] Memória Google ligada neste celular', 4000); } catch {} history.replaceState(null, '', location.pathname); }
 if (DAY && DAY.date !== today() && DAY.pkgs.some(p => p.status === 'pend')) say(`<p>Bom dia! Ficaram ${DAY.pkgs.filter(p => p.status === 'pend').length} pacotes de ${esc(DAY.date)} sem baixa. Quer continuar com eles ou começar do zero?</p>`, 'bot', [['open:rota','Continuar','sig'], ['newday','Começar dia novo','ghost']]);
 if (!CHAT.length) say(`<p>Olá, Kevin! Eu monto sua rota.</p><p>[[i:clip]] Mande as planilhas do dia (Shopee, Amazon, Mercado Livre, Shein…) ou cole os endereços aqui.</p>${S.home ? '' : '<p>[[i:home]] Primeiro, escreva <b>casa</b> quando estiver em casa, para eu salvar o início e o fim da rota.</p>'}`);
